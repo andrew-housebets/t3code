@@ -33,8 +33,6 @@ export const COORDINATOR_LOCK_BY_DRIVER: Readonly<Record<string, CoordinatorLock
   codex: "enforced",
   // Its permission rules deny bash, but allow edits when the stored mode is auto-accept-edits.
   opencode: "partial",
-  // Write and run requests the agent asks permission for are refused; it is not sandboxed.
-  grok: "partial",
   fx: "partial",
   kiro: "partial",
   acpRegistry: "partial",
