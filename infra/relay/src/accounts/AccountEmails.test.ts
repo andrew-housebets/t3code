@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 
 import { deletionNotice } from "./AccountEmails.ts";
 
@@ -8,7 +8,7 @@ describe("deletion notice", () => {
   it("names B4SED Code and carries no upstream name, address or link", () => {
     expect(notice.from.name).toBe("B4SED Code");
     expect(notice.subject).toBe("Your B4SED Code account has been deleted");
-    expect(notice.replyTo).toBeUndefined();
+    expect("replyTo" in notice).toBe(false);
     for (const body of [notice.subject, notice.text, notice.html]) {
       expect(body).not.toMatch(/\bT3\b|t3\.codes|t3\.tools|\.t3\b/);
     }

@@ -11,6 +11,8 @@ import {
   sanitizeAgentActivityAggregateState,
 } from "./agentActivityPayloads.ts";
 
+export const AGENT_ACTIVITY_TITLE = "B4SED Code";
+
 export function statusForPhase(phase: RelayAgentActivityState["phase"]): string {
   switch (phase) {
     case "waiting_for_approval":
@@ -47,7 +49,7 @@ function aggregateRowForState(state: RelayAgentActivityState) {
 
 function terminalAggregateState(state: RelayAgentActivityState): RelayAgentActivityAggregateState {
   return sanitizeAgentActivityAggregateState({
-    title: "T3 Code",
+    title: AGENT_ACTIVITY_TITLE,
     subtitle: state.phase === "failed" ? "Agent work failed" : "Agent work completed",
     activeCount: 0,
     updatedAt: state.updatedAt,
@@ -92,7 +94,7 @@ export function makeAggregateState(input: {
       return null;
     }
     return sanitizeAgentActivityAggregateState({
-      title: "T3 Code",
+      title: AGENT_ACTIVITY_TITLE,
       subtitle: newest.phase === "failed" ? "Agent work failed" : "Agent work completed",
       activeCount: 0,
       updatedAt: newest.updatedAt,
@@ -112,7 +114,7 @@ export function makeAggregateState(input: {
     state.updatedAt.localeCompare(latest.updatedAt) > 0 ? state : latest,
   ).updatedAt;
   return sanitizeAgentActivityAggregateState({
-    title: "T3 Code",
+    title: AGENT_ACTIVITY_TITLE,
     subtitle: "Agent work in progress",
     activeCount: activeStates.length,
     updatedAt,
