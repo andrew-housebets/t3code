@@ -62,11 +62,14 @@ it("renames the app in prose and leaves identifiers, other products and model-fa
     '"Acme Code for GitHub" at https://github.com/apps/acme-code-for-github/installations/new',
   );
   assert.strictEqual(renameBrand('"T3 Code on T3 Connect"', {}), '"T3 Code on T3 Connect"');
-  assert.strictEqual(connectBrandPlugin({}).transform('"T3 Code"', "/repo/a.ts"), undefined);
-  const wordmark = "/repo/apps/web/src/components/T3Wordmark.tsx";
-  assert.notInclude(connectBrandPlugin(fork).transform("<svg />", wordmark)?.code, "svg");
   assert.strictEqual(
-    connectBrandPlugin({ connect: "Acme Connect" }).transform("<svg />", wordmark),
+    connectBrandPlugin({}).transform.handler('"T3 Code"', "/repo/a.ts"),
+    undefined,
+  );
+  const wordmark = "/repo/apps/web/src/components/T3Wordmark.tsx";
+  assert.notInclude(connectBrandPlugin(fork).transform.handler("<svg />", wordmark)?.code, "svg");
+  assert.strictEqual(
+    connectBrandPlugin({ connect: "Acme Connect" }).transform.handler("<svg />", wordmark),
     undefined,
   );
 });
@@ -137,7 +140,10 @@ it("renames the command where the text is about this machine's own CLI", () => {
     '"Run `t3 connect link` on the host"',
   );
   const module = NodePath.resolve(import.meta.dirname, "../../packages/shared/src/cliCommand.ts");
-  const renamed = connectBrandPlugin(names).transform(NodeFS.readFileSync(module, "utf8"), module);
+  const renamed = connectBrandPlugin(names).transform.handler(
+    NodeFS.readFileSync(module, "utf8"),
+    module,
+  );
   assert.include(renamed?.code, 'CLI_COMMAND = "acme"');
   assert.include(renamed?.code, 'ReadonlyArray<string> = ["t3"]');
 });

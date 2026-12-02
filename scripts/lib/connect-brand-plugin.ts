@@ -369,15 +369,19 @@ export function connectBrandPlugin(names: BrandNames = brandNamesFromEnv()) {
         ? renameBrandCatalogFile(path, names)
         : undefined;
     },
-    transform(code: string, id: string) {
-      if (names.app && id.endsWith(UPSTREAM_WORDMARK_MODULE)) {
-        return { code: FORK_WORDMARK_SOURCE, map: null };
-      }
-      if (names.cli && names.cli !== UPSTREAM_CLI_COMMAND && id.endsWith(CLI_COMMAND_MODULE)) {
-        return { code: renameCliCommand(code, names.cli), map: null };
-      }
-      const renamed = transform(code, id);
-      return renamed === undefined ? undefined : { code: renamed, map: null };
+    // GT's compiler hashes messages in an `order: "pre"` transform; the rename must reach them first.
+    transform: {
+      order: "pre" as const,
+      handler(code: string, id: string) {
+        if (names.app && id.endsWith(UPSTREAM_WORDMARK_MODULE)) {
+          return { code: FORK_WORDMARK_SOURCE, map: null };
+        }
+        if (names.cli && names.cli !== UPSTREAM_CLI_COMMAND && id.endsWith(CLI_COMMAND_MODULE)) {
+          return { code: renameCliCommand(code, names.cli), map: null };
+        }
+        const renamed = transform(code, id);
+        return renamed === undefined ? undefined : { code: renamed, map: null };
+      },
     },
     transformIndexHtml: { order: "post" as const, handler: (html: string) => transform(html) },
   };
