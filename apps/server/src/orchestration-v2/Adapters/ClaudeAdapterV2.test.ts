@@ -1151,7 +1151,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
     assert.notInclude(text, "ToolSearch");
     assert.include(
       append({ mcp: true, deviceToolsAvailable: false, tools: ["Read", "ToolSearch"] }),
-      "load one with ToolSearch",
+      "Load deferred tools with ToolSearch first",
     );
   });
 
