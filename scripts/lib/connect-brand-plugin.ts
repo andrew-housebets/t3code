@@ -149,16 +149,38 @@ const TRANSLATED_UPSTREAM_COMMAND = /(?<![A-Za-z0-9./@-])t3(?![A-Za-z0-9./@])/g;
 const HYPHENATED_UPSTREAM_NAME = /(?<![A-Za-z0-9])T3(?=-(?:Connect|Code)\b)/g;
 
 export type BrandCatalog = Readonly<Record<string, unknown>>;
+type DataFormat = "STRING" | "MESSAGE_TREE" | "ICU" | "JSX";
 type HashSource = (input: {
   readonly source: unknown;
   readonly context?: string | undefined;
-  readonly dataFormat: "ICU" | "JSX";
+  readonly dataFormat: DataFormat;
 }) => string;
+
+/** A message tree's value slot: `[name]`, or `[name, "plural" | "select", branches]`. */
+function isTreeValue(part: unknown): part is readonly [string, string?, Record<string, unknown>?] {
+  return Array.isArray(part) && typeof part[0] === "string";
+}
 
 /** Renames the text of a catalog value: strings, JSX children, and the branches of plurals and selects. */
 function renameCatalogValue(value: unknown, rename: (text: string) => string): unknown {
   if (typeof value === "string") return rename(value);
-  if (Array.isArray(value)) return value.map((child) => renameCatalogValue(child, rename));
+  if (Array.isArray(value)) {
+    return value.map((part) => {
+      if (!isTreeValue(part)) return renameCatalogValue(part, rename);
+      const [name, kind, branches] = part;
+      if (branches === undefined) return part;
+      return [
+        name,
+        kind,
+        Object.fromEntries(
+          Object.entries(branches).map(([branch, child]) => [
+            branch,
+            renameCatalogValue(child, rename),
+          ]),
+        ),
+      ];
+    });
+  }
   if (value === null || typeof value !== "object") return value;
   const node = value as { readonly c?: unknown; readonly d?: { readonly b?: object } };
   const branches = node.d?.b;
@@ -201,14 +223,17 @@ export function renameBrandCatalog(input: {
     const translation = catalog[key];
     if (translation === undefined) continue;
     const sourceText = JSON.stringify(source);
-    let inputs: { context: string | undefined; dataFormat: "ICU" | "JSX" } | undefined;
+    let inputs: { context: string | undefined; dataFormat: DataFormat } | undefined;
     for (const moduleId of CATALOG_VARIANT_MODULES) {
       const rename = (text: string) => renameBrand(text, names, moduleId);
       const renamedSource = renameCatalogValue(source, rename);
       const renamedSourceText = JSON.stringify(renamedSource);
       if (renamedSourceText === sourceText) continue;
       if (inputs === undefined) {
-        const formats = typeof source === "string" ? (["ICU", "JSX"] as const) : (["JSX"] as const);
+        const formats: ReadonlyArray<DataFormat> =
+          typeof source === "string"
+            ? ["STRING", "MESSAGE_TREE", "ICU", "JSX"]
+            : ["MESSAGE_TREE", "JSX"];
         search: for (const dataFormat of formats) {
           for (const context of contexts) {
             if (hashSource({ source, context, dataFormat }) === key) {

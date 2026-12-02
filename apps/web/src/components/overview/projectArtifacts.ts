@@ -98,7 +98,7 @@ export async function addFilesToLibrary(
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: m(msg("Could not add {fileName}", { fileName: file.name })),
+          title: m(msg`Could not add ${{ fileName: file.name }}`),
           description,
         }),
       );
@@ -109,9 +109,7 @@ export async function addFilesToLibrary(
     if (file.size > PROJECT_LIBRARY_UPLOAD_MAX_BYTES) {
       fail(
         m(
-          msg("Files added to the Library can be at most {size} MB.", {
-            size: PROJECT_LIBRARY_UPLOAD_MAX_BYTES / 1024 / 1024,
-          }),
+          msg`Files added to the Library can be at most ${{ size: PROJECT_LIBRARY_UPLOAD_MAX_BYTES / 1024 / 1024 }} MB.`,
         ),
       );
       continue;
@@ -153,10 +151,7 @@ export async function addFilesToLibrary(
         error !== null &&
         "_tag" in error &&
         error._tag === "ProjectLibraryFileExistsError";
-      if (
-        exists &&
-        (await confirm(m(msg("Replace {fileName} in the Library?", { fileName: file.name }))))
-      )
+      if (exists && (await confirm(m(msg`Replace ${{ fileName: file.name }} in the Library?`))))
         result = await add(true);
     }
     if (result._tag === "Failure") fail(failureMessage(squashAtomCommandFailure(result)));
@@ -168,7 +163,12 @@ export async function removeFromLibrary(
   projectId: ProjectId,
   path: string,
 ): Promise<boolean> {
-  if (!(await confirm(m(msg("Remove {path} from the Library?\nThe file is deleted.", { path })))))
+  if (
+    !(await confirm(
+      m(msg`Remove ${{ path }} from the Library?
+The file is deleted.`),
+    ))
+  )
     return false;
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -180,7 +180,7 @@ export async function removeFromLibrary(
   toastManager.add(
     stackedThreadToast({
       type: "error",
-      title: m(msg("Could not remove {path}", { path })),
+      title: m(msg`Could not remove ${{ path }}`),
       description: failureMessage(squashAtomCommandFailure(result)),
     }),
   );

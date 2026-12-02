@@ -35,7 +35,7 @@ export function OverviewScheduledTab({ target }: { readonly target: OverviewTarg
   if (projectTasks === undefined) {
     return (
       <Text className="px-8 pt-10 text-center text-sm text-foreground-muted">
-        {tasks.error ?? gt("Loading tasks…")}
+        {tasks.error ?? gt`Loading tasks…`}
       </Text>
     );
   }
@@ -68,14 +68,9 @@ export function OverviewScheduledTab({ target }: { readonly target: OverviewTarg
             </Text>
             <Text className="text-sm text-foreground-muted" numberOfLines={2}>
               {!task.enabled
-                ? gt("{schedule} · Paused", {
-                    schedule: describeSchedule(task, tasks.data?.timeZone, m, locale),
-                  })
+                ? gt`${{ schedule: describeSchedule(task, tasks.data?.timeZone, m, locale) }} · Paused`
                 : task.nextRunAt
-                  ? gt("{schedule} · {nextRun}", {
-                      schedule: describeSchedule(task, tasks.data?.timeZone, m, locale),
-                      nextRun: formatNextScheduledTaskRun(task.nextRunAt, nowMs, m),
-                    })
+                  ? gt`${{ schedule: describeSchedule(task, tasks.data?.timeZone, m, locale) }} · ${{ nextRun: formatNextScheduledTaskRun(task.nextRunAt, nowMs, m) }}`
                   : describeSchedule(task, tasks.data?.timeZone, m, locale)}
             </Text>
           </View>
@@ -88,7 +83,7 @@ export function OverviewScheduledTab({ target }: { readonly target: OverviewTarg
                 if (result._tag === "Failure") {
                   const error = squashAtomCommandFailure(result);
                   Dialog.alert(
-                    gt("Could not update task"),
+                    gt`Could not update task`,
                     error instanceof Error ? error.message : undefined,
                   );
                 }

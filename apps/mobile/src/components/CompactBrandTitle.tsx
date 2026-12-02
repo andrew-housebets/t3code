@@ -43,7 +43,7 @@ export function CompactBrandTitle(
         props.fit && showStage ? (event) => setFullWidth(event.nativeEvent.layout.width) : undefined
       }
       aria-level={1}
-      accessibilityLabel={(props.accessibilityLabel ?? gt("T3 Code, Threads")).replace(
+      accessibilityLabel={(props.accessibilityLabel ?? gt`T3 Code, Threads`).replace(
         /^T3\b/,
         brand,
       )}

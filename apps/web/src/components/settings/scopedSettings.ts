@@ -1,4 +1,3 @@
-import { APP_BASE_NAME } from "../../branding";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   ClientSettingsSchema,
@@ -424,7 +423,7 @@ export function planScopedSettingsPatch(
                 ),
               )
             : scope.kind === "environment"
-              ? m(msg("Connect {environment} to save this setting.", { environment: scope.label }))
+              ? m(msg`Connect ${{ environment: scope.label }} to save this setting.`)
               : m(msg("Connect an environment to save this setting."));
   return { clientPatch, hasClientWrite, serverWrites, unavailableReason };
 }
@@ -685,11 +684,7 @@ async function persistScopedSettingsPlan(
       return [
         {
           ...environment,
-          message: m(
-            msg("This environment does not support this setting. Update {app} on it.", {
-              app: APP_BASE_NAME,
-            }),
-          ),
+          message: m(msg`This environment does not support this setting. Update T3 Code on it.`),
         },
       ];
     }

@@ -45,7 +45,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient } from "effect/http";
 
-import { APP_BASE_NAME, APP_VERSION } from "../branding";
+import { APP_VERSION } from "../branding";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 import {
@@ -197,7 +197,7 @@ function sshPreparationError(cause: unknown) {
   }
   return new ConnectionTransientError({
     reason: "remote-unavailable",
-    detail: m(msg("Could not prepare the SSH environment: {message}", { message })),
+    detail: m(msg`Could not prepare the SSH environment: ${{ message }}`),
   });
 }
 
@@ -305,10 +305,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
     return yield* new ConnectionBlockedError({
       reason: "configuration",
       detail: m(
-        msg(
-          "That host reaches {label}, a different machine. Add it as its own environment instead.",
-          { label: descriptor.label },
-        ),
+        msg`That host reaches ${{ label: descriptor.label }}, a different machine. Add it as its own environment instead.`,
       ),
     });
   }
@@ -328,15 +325,7 @@ const authenticateDesktopSshEnvironment = Effect.fn(
       return new ConnectionBlockedError({
         reason: "configuration",
         detail: m(
-          msg(
-            "{label} runs {app} {serverVersion}, but this desktop is {appVersion}, and that server could not accept its pairing. Restart the T3 server on {label} so it runs {appVersion}, then retry.",
-            {
-              label: descriptor.label,
-              app: APP_BASE_NAME,
-              serverVersion: descriptor.serverVersion,
-              appVersion: APP_VERSION,
-            },
-          ),
+          msg`${{ label: descriptor.label }} runs T3 Code ${{ serverVersion: descriptor.serverVersion }}, but this desktop is ${{ appVersion: APP_VERSION }}, and that server could not accept its pairing. Restart the T3 server on ${{ label: descriptor.label }} so it runs ${{ appVersion: APP_VERSION }}, then retry.`,
         ),
       });
     },
@@ -374,10 +363,7 @@ export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ss
         return yield* new ConnectionBlockedError({
           reason: "configuration",
           detail: m(
-            msg(
-              "That host reaches {label}, a different machine. Add it as its own environment instead.",
-              { label: descriptor.label },
-            ),
+            msg`That host reaches ${{ label: descriptor.label }}, a different machine. Add it as its own environment instead.`,
           ),
         });
       }
@@ -463,9 +449,7 @@ const layerCapabilities = Layer.effectContext(
           new ConnectionTransientError({
             reason: "remote-unavailable",
             detail: m(
-              msg("Could not load the desktop primary credential: {cause}", {
-                cause: String(cause),
-              }),
+              msg`Could not load the desktop primary credential: ${{ cause: String(cause) }}`,
             ),
           }),
       }).pipe(Effect.map(Option.fromNullishOr)),
@@ -505,9 +489,7 @@ const layerCapabilities = Layer.effectContext(
           catch: (cause) =>
             new ConnectionTransientError({
               reason: "remote-unavailable",
-              detail: m(
-                msg("Could not disconnect the SSH environment: {cause}", { cause: String(cause) }),
-              ),
+              detail: m(msg`Could not disconnect the SSH environment: ${{ cause: String(cause) }}`),
             }),
         });
       }),
@@ -552,7 +534,7 @@ const loadSecondaryConnectionRegistration = Effect.fn(
   ) {
     return yield* new ConnectionTransientError({
       reason: "endpoint-unavailable",
-      detail: m(msg("Desktop-local backend {id} is not ready yet.", { id: entry.id })),
+      detail: m(msg`Desktop-local backend ${{ id: entry.id }} is not ready yet.`),
     });
   }
   const httpBaseUrl = entry.httpBaseUrl;

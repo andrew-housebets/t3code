@@ -1,6 +1,5 @@
-import { APP_BASE_NAME } from "~/branding";
 import type { LinkedPrompt } from "@t3tools/shared/promptLinks";
-import { msg } from "gt-react";
+import { msg, plural, part } from "gt-react";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
 import { m } from "~/i18n/messages";
@@ -13,10 +12,13 @@ export function warnAboutHiddenCharacters(prompt: LinkedPrompt): void {
     type: "warning",
     title: m(msg("This prompt had hidden characters, it may be malicious")),
     description: m(
-      msg(
-        "{count, plural, one {{app} removed {count} hidden character. Read the prompt before you send it.} other {{app} removed {count} hidden characters. Read the prompt before you send it.}}",
-        { app: APP_BASE_NAME, count: prompt.hiddenCharacters },
-      ),
+      msg`${plural(
+        { count: prompt.hiddenCharacters },
+        {
+          one: part`T3 Code removed ${{ count: prompt.hiddenCharacters }} hidden character. Read the prompt before you send it.`,
+          other: part`T3 Code removed ${{ count: prompt.hiddenCharacters }} hidden characters. Read the prompt before you send it.`,
+        },
+      )}`,
     ),
     timeout: 0,
   });

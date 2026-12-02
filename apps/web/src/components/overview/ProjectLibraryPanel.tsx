@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ProjectArtifact, ScopedThreadRef } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { ChevronRightIcon, GlobeIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -40,7 +40,7 @@ function ArtifactOwner(props: {
   );
   const label =
     artifact?.source === "upload"
-      ? gt("You", { $context: "owner of a file the user added" })
+      ? gt({ context: "owner of a file the user added" })`You`
       : (owner?.title ?? "");
   return <span className="block max-w-40 truncate text-muted-foreground">{label}</span>;
 }
@@ -79,7 +79,7 @@ export function ProjectLibraryPanel({ threadRef }: { readonly threadRef: ScopedT
   const header = (
     <div className="flex items-center gap-2 border-b px-3 py-1.5">
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-        {gt("Library", { $context: "panel of files a project's threads produced" })}
+        {gt({ context: "panel of files a project's threads produced" })`Library`}
       </span>
       <input
         ref={fileInput}
@@ -99,7 +99,7 @@ export function ProjectLibraryPanel({ threadRef }: { readonly threadRef: ScopedT
         onClick={() => fileInput.current?.click()}
       >
         {adding ? <Spinner size="sm" /> : <PlusIcon aria-hidden />}
-        {gt("Add", { $context: "verb, adds files to the Library" })}
+        {gt({ context: "verb, adds files to the Library" })`Add`}
       </Button>
     </div>
   );
@@ -173,7 +173,7 @@ export function ProjectLibraryPanel({ threadRef }: { readonly threadRef: ScopedT
           <Button
             size="icon-xs"
             variant="ghost-muted"
-            aria-label={gt("Remove {path} from Library", { path: artifact.path })}
+            aria-label={gt`Remove ${{ path: artifact.path }} from Library`}
             onClick={() => void removeFile(artifact.path)}
           >
             <Trash2Icon aria-hidden />
@@ -211,17 +211,23 @@ export function ProjectLibraryPanel({ threadRef }: { readonly threadRef: ScopedT
         <div className="flex items-center gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground">
           <span className="min-w-0 flex-1 truncate">
             {filterTitle === undefined
-              ? gt(
-                  "{count, plural, one {From one thread: {count} artifact} other {From one thread: {count} artifacts}}",
+              ? gt`${plural(
                   { count: shown.length },
-                )
-              : gt(
-                  "{count, plural, one {From {title}: {count} artifact} other {From {title}: {count} artifacts}}",
-                  { title: filterTitle, count: shown.length },
-                )}
+                  {
+                    one: part`From one thread: ${{ count: shown.length }} artifact`,
+                    other: part`From one thread: ${{ count: shown.length }} artifacts`,
+                  },
+                )}`
+              : gt`${plural(
+                  { count: shown.length },
+                  {
+                    one: part`From ${{ title: filterTitle }}: ${{ count: shown.length }} artifact`,
+                    other: part`From ${{ title: filterTitle }}: ${{ count: shown.length }} artifacts`,
+                  },
+                )}`}
           </span>
           <Button size="xs" variant="ghost-muted" onClick={() => setLibraryFilter(threadKey, null)}>
-            {gt("Show all")}
+            {gt`Show all`}
           </Button>
         </div>
       )}
@@ -229,12 +235,12 @@ export function ProjectLibraryPanel({ threadRef }: { readonly threadRef: ScopedT
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>{gt("Name")}</TableHead>
-              <TableHead>{gt("Owner", { $context: "column heading, who made a file" })}</TableHead>
-              <TableHead>{gt("Date modified")}</TableHead>
-              <TableHead>{gt("Size", { $context: "column heading, file size" })}</TableHead>
+              <TableHead>{gt`Name`}</TableHead>
+              <TableHead>{gt({ context: "column heading, who made a file" })`Owner`}</TableHead>
+              <TableHead>{gt`Date modified`}</TableHead>
+              <TableHead>{gt({ context: "column heading, file size" })`Size`}</TableHead>
               <TableHead>
-                <span className="sr-only">{gt("Actions")}</span>
+                <span className="sr-only">{gt`Actions`}</span>
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -300,7 +306,7 @@ export function ProjectLibraryPanel({ threadRef }: { readonly threadRef: ScopedT
                           <Button
                             size="icon-xs"
                             variant="ghost-muted"
-                            aria-label={gt("Remove {path} from Library", { path: entry.path })}
+                            aria-label={gt`Remove ${{ path: entry.path }} from Library`}
                             onClick={() => void removeFile(entry.path)}
                           >
                             <Trash2Icon aria-hidden />
@@ -316,11 +322,20 @@ export function ProjectLibraryPanel({ threadRef }: { readonly threadRef: ScopedT
       </div>
       <p className="m-0 border-t px-3 py-2 text-xs text-muted-foreground">
         {listing.truncated
-          ? gt(
-              "{count, plural, one {{count} file, more not shown} other {{count} files, more not shown}}",
+          ? gt`${plural(
               { count: fileCount },
-            )
-          : gt("{count, plural, one {{count} file} other {{count} files}}", { count: fileCount })}
+              {
+                one: part`${{ count: fileCount }} file, more not shown`,
+                other: part`${{ count: fileCount }} files, more not shown`,
+              },
+            )}`
+          : gt`${plural(
+              { count: fileCount },
+              {
+                one: part`${{ count: fileCount }} file`,
+                other: part`${{ count: fileCount }} files`,
+              },
+            )}`}
       </p>
     </div>
   );

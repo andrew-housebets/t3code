@@ -14,7 +14,7 @@ import {
 import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 import { useNavigation } from "@react-navigation/native";
 import * as Effect from "effect/Effect";
-import { msg, T, useGT } from "gt-react-native";
+import { msg, part, plural, T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -56,7 +56,7 @@ async function addLibraryFile(
   add: AddLibraryFile,
 ) {
   const fail = (detail?: string) =>
-    Dialog.alert(m(msg("Could not add {fileName}", { fileName: file.name })), detail);
+    Dialog.alert(m(msg`Could not add ${{ fileName: file.name }}`), detail);
   try {
     const prepared = await Effect.runPromise(
       prepareTurnAttachments({
@@ -73,9 +73,9 @@ async function addLibraryFile(
       result._tag === "Failure" &&
       errorTag(squashAtomCommandFailure(result)) === "ProjectLibraryFileExistsError" &&
       (await confirm({
-        title: m(msg("Replace {fileName}?", { fileName: file.name })),
+        title: m(msg`Replace ${{ fileName: file.name }}?`),
         message: m(msg("A file with this name is already in the Library.")),
-        confirmText: m(msg("Replace", { $context: "verb, replaces a file of the same name" })),
+        confirmText: m(msg({ context: "verb, replaces a file of the same name" })`Replace`),
         destructive: true,
       }))
     ) {
@@ -166,10 +166,10 @@ export function OverviewLibraryTab(props: {
     return (
       <View className="flex-1 items-center justify-center gap-3 px-8">
         <Text className="text-center text-sm text-foreground-muted">
-          {listing.error ?? gt("Loading the Library…")}
+          {listing.error ?? gt`Loading the Library…`}
         </Text>
         {listing.error === null ? null : (
-          <Button label={gt("Retry")} size="compact" onPress={listing.refresh} />
+          <Button label={gt`Retry`} size="compact" onPress={listing.refresh} />
         )}
       </View>
     );
@@ -187,9 +187,9 @@ export function OverviewLibraryTab(props: {
   const openArtifact = (artifact: ProjectArtifact) => open(library.path, artifact);
   const confirmRemove = (path: string) =>
     Dialog.confirm({
-      title: gt("Remove {path}?", { path }),
-      message: gt("The file is deleted from the Library."),
-      confirmText: gt("Remove"),
+      title: gt`Remove ${{ path }}?`,
+      message: gt`The file is deleted from the Library.`,
+      confirmText: gt`Remove`,
       destructive: true,
       onConfirm: () =>
         void removeFile({
@@ -198,7 +198,7 @@ export function OverviewLibraryTab(props: {
         }).then((result) => {
           if (result._tag === "Failure") {
             Dialog.alert(
-              gt("Could not remove {path}", { path }),
+              gt`Could not remove ${{ path }}`,
               errorMessage(squashAtomCommandFailure(result)),
             );
           }
@@ -241,16 +241,22 @@ export function OverviewLibraryTab(props: {
         <View className="flex-row items-center gap-2 px-4 pb-2">
           <Text className="min-w-0 flex-1 text-sm text-foreground-muted" numberOfLines={1}>
             {ownerTitle === undefined
-              ? gt(
-                  "From one thread: {count, plural, one {{count} artifact} other {{count} artifacts}}",
+              ? gt`From one thread: ${plural(
                   { count: shown.length },
-                )
-              : gt(
-                  "From {title}: {count, plural, one {{count} artifact} other {{count} artifacts}}",
-                  { title: ownerTitle, count: shown.length },
-                )}
+                  {
+                    one: part`${{ count: shown.length }} artifact`,
+                    other: part`${{ count: shown.length }} artifacts`,
+                  },
+                )}`
+              : gt`From ${{ title: ownerTitle }}: ${plural(
+                  { count: shown.length },
+                  {
+                    one: part`${{ count: shown.length }} artifact`,
+                    other: part`${{ count: shown.length }} artifacts`,
+                  },
+                )}`}
           </Text>
-          <Button label={gt("Show all")} size="compact" onPress={props.onClearOwner} />
+          <Button label={gt`Show all`} size="compact" onPress={props.onClearOwner} />
         </View>
       )}
       {empty ? (
@@ -307,7 +313,7 @@ function LibraryRow(props: {
   );
   const ownerLabel =
     props.artifact?.source === "upload"
-      ? gt("You", { $context: "the user added this file themselves" })
+      ? gt({ context: "the user added this file themselves" })`You`
       : (owner?.title ?? null);
   const detail = [ownerLabel, props.age].filter(Boolean).join(" · ");
   const row = (
@@ -347,7 +353,7 @@ function LibraryRow(props: {
       shouldOpenOnLongPress
       title={props.name}
       actions={[
-        { id: "remove", title: gt("Remove from Library"), attributes: { destructive: true } },
+        { id: "remove", title: gt`Remove from Library`, attributes: { destructive: true } },
       ]}
       onPressAction={({ nativeEvent }) => {
         if (nativeEvent.event === "remove") onRemove();

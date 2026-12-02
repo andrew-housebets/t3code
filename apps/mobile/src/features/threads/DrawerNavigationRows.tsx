@@ -42,9 +42,7 @@ function DrawerRow(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        props.attention ? gt("{label}, needs you", { label: props.label }) : props.label
-      }
+      accessibilityLabel={props.attention ? gt`${{ label: props.label }}, needs you` : props.label}
       accessibilityHint={props.accessibilityHint}
       onPress={props.onPress}
       className={cn(
@@ -72,7 +70,7 @@ function useUnpinProject() {
     for (const project of scope.projects) {
       if (project.pinnedAt === null) continue;
       if (!readEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope)) {
-        Dialog.alert(gt("Failed to unpin project"), gt("This connection cannot change it."));
+        Dialog.alert(gt`Failed to unpin project`, gt`This connection cannot change it.`);
         return;
       }
       const result = await updateProject({
@@ -83,8 +81,8 @@ function useUnpinProject() {
         if (!isAtomCommandInterrupted(result)) {
           const error = squashAtomCommandFailure(result);
           Dialog.alert(
-            gt("Failed to unpin project"),
-            error instanceof Error ? error.message : gt("An error occurred."),
+            gt`Failed to unpin project`,
+            error instanceof Error ? error.message : gt`An error occurred.`,
           );
         }
         return;
@@ -197,22 +195,22 @@ function DrawerNavigationRows(props: {
   const gt = useGT();
   return (
     <View className="pb-1">
-      <DrawerRow label={gt("Projects")} icon={glyph("folder")} onPress={props.onOpenProjects} />
+      <DrawerRow label={gt`Projects`} icon={glyph("folder")} onPress={props.onOpenProjects} />
       {props.onOpenArtifacts === null ? null : (
         <DrawerRow
-          label={gt("Artifacts", { $context: "files and pages a project's threads produced" })}
+          label={gt({ context: "files and pages a project's threads produced" })`Artifacts`}
           icon={glyph("square.on.square")}
           onPress={props.onOpenArtifacts}
         />
       )}
       <DrawerRow
-        label={gt("Scheduled", { $context: "navigation row, scheduled tasks" })}
+        label={gt({ context: "navigation row, scheduled tasks" })`Scheduled`}
         icon={glyph("clock")}
         onPress={props.onOpenScheduled}
       />
       {props.pinnedProjects.length === 0 && !props.hasPinnedThreads ? null : (
         <>
-          <DrawerSectionLabel label={gt("Pinned", { $context: "thread list section" })} />
+          <DrawerSectionLabel label={gt({ context: "thread list section" })`Pinned`} />
           {props.pinnedProjects.map((entry) => {
             const project = entry.group.representative;
             return (
@@ -220,7 +218,7 @@ function DrawerNavigationRows(props: {
                 key={entry.group.key}
                 shouldOpenOnLongPress
                 title={entry.group.title}
-                actions={[{ id: "unpin", title: gt("Unpin project"), image: "pin.slash" }]}
+                actions={[{ id: "unpin", title: gt`Unpin project`, image: "pin.slash" }]}
                 onPressAction={({ nativeEvent }) => {
                   if (nativeEvent.event === "unpin") props.onUnpinProject(entry);
                 }}
@@ -228,7 +226,7 @@ function DrawerNavigationRows(props: {
                 <DrawerRow
                   label={entry.group.title}
                   attention={entry.needsYou}
-                  accessibilityHint={gt("Long press to unpin.")}
+                  accessibilityHint={gt`Long press to unpin.`}
                   icon={
                     <ProjectFavicon
                       environmentId={project.environmentId}

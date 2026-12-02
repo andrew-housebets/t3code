@@ -10,8 +10,7 @@ import {
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { groupBy } from "effect/Array";
 import * as DateTime from "effect/DateTime";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, type M, type Msg } from "gt-i18n";
 
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 import { isThreadWorking, threadHasUnseenCompletion } from "./threadInbox.ts";
@@ -32,23 +31,23 @@ export const THREAD_OVERVIEW_GROUP_PRESENTATION = {
   waiting_on_you: { label: msg("Waiting on you"), icon: "alert", tone: "warning" },
   ready_for_review: { label: msg("Ready for review"), icon: "pull-request", tone: "info" },
   working: {
-    label: msg("Working", { $context: "thread status" }),
+    label: msg({ context: "thread status" })`Working`,
     icon: "in-progress",
     tone: "info",
   },
   landing: {
-    label: msg("Landing", {
-      $context: "thread status, its pull request is approved and about to merge",
-    }),
+    label: msg({
+      context: "thread status, its pull request is approved and about to merge",
+    })`Landing`,
     icon: "pull-request",
     tone: "success",
   },
-  idle: { label: msg("Idle", { $context: "thread status" }), icon: "idle", tone: "muted" },
-  resolved: { label: msg("Resolved", { $context: "thread status" }), icon: "done", tone: "muted" },
+  idle: { label: msg({ context: "thread status" })`Idle`, icon: "idle", tone: "muted" },
+  resolved: { label: msg({ context: "thread status" })`Resolved`, icon: "done", tone: "muted" },
 } as const satisfies Record<
   ThreadOverviewGroup,
   {
-    readonly label: string;
+    readonly label: string | Msg;
     readonly icon: "alert" | "pull-request" | "in-progress" | "idle" | "done";
     readonly tone: "warning" | "info" | "success" | "muted";
   }
@@ -194,7 +193,7 @@ function pullRequestLine(number: number, snapshot: ThreadPullRequestSnapshot): s
 export function threadOverviewStatusLine(
   thread: EnvironmentThreadShell,
   subagent?: Pick<OrchestrationV2Subagent, "progress" | "result"> | undefined,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   const request = thread.source.pendingRuntimeRequest;
   if (request !== null) return resolve(REQUEST_LINES[request.kind]);
@@ -213,7 +212,7 @@ export function threadOverviewStatusLine(
   );
   if (link?.snapshot) return pullRequestLine(link.number, link.snapshot);
   if (thread.latestRun?.status === "interrupted")
-    return resolve(msg("Stopped", { $context: "thread status, the run was interrupted" }));
+    return resolve(msg({ context: "thread status, the run was interrupted" })`Stopped`);
   const latest = thread.source.latestVisibleMessage;
   return (
     firstLine(subagent?.result) ??

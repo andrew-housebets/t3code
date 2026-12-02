@@ -23,7 +23,7 @@ import {
 import { resolveThreadPullRequestBadge } from "@t3tools/client-runtime/thread-pull-requests";
 import type { OrchestrationV2Subagent, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, part, plural, select, T, useGT, useMessages, type Msg } from "gt-react";
 import {
   ChevronDownIcon,
   CircleAlertIcon,
@@ -83,7 +83,7 @@ const ROW_ACTIONS = {
     failure: msg("Could not mark resolved"),
   },
   reopen: {
-    label: msg("Reopen", { $context: "verb, reopens a resolved thread" }),
+    label: msg({ context: "verb, reopens a resolved thread" })`Reopen`,
     Icon: RotateCcwIcon,
     failure: msg("Could not reopen"),
   },
@@ -94,7 +94,7 @@ const ROW_ACTIONS = {
   },
 } satisfies Record<
   RowAction,
-  { readonly label: string; readonly Icon: LucideIcon; readonly failure: string }
+  { readonly label: string | Msg; readonly Icon: LucideIcon; readonly failure: string | Msg }
 >;
 
 /** Settling refuses an active or blocked run, so a thread with a live run offers Stop instead. */
@@ -113,10 +113,19 @@ function PullRequestBadge({ thread }: { readonly thread: EnvironmentThreadShell 
   const count = badge.kind === "stack" ? badge.layers : badge.others + 1;
   return (
     <span
-      aria-label={gt(
-        "{count, plural, one {{count} {state, select, open {open} draft {draft} closed {closed} other {merged}} pull request} other {{count} {state, select, open {open} draft {draft} closed {closed} other {merged}} pull requests}}",
-        { count, state: badge.state },
-      )}
+      aria-label={gt`${plural(
+        { count },
+        {
+          one: part`${{ count }} ${select(
+            { state: badge.state },
+            { open: "open", draft: "draft", closed: "closed", other: "merged" },
+          )} pull request`,
+          other: part`${{ count }} ${select(
+            { state: badge.state },
+            { open: "open", draft: "draft", closed: "closed", other: "merged" },
+          )} pull requests`,
+        },
+      )}`}
       className={`inline-flex shrink-0 items-center gap-0.5 text-2xs tabular-nums ${presentation.toneClassName}`}
     >
       <presentation.Icon aria-hidden className="size-3" />
@@ -189,9 +198,13 @@ function OverviewRow(props: {
           className="mb-1 ml-8"
           onClick={props.onOpenArtifacts}
         >
-          {gt("{count, plural, one {{count} artifact} other {{count} artifacts}}", {
-            count: props.artifactCount,
-          })}
+          {gt`${plural(
+            { count: props.artifactCount },
+            {
+              one: part`${{ count: props.artifactCount }} artifact`,
+              other: part`${{ count: props.artifactCount }} artifacts`,
+            },
+          )}`}
         </Button>
       ) : null}
       <span className="invisible absolute top-1 right-2 flex items-center gap-0.5 group-hover/row:visible group-focus-within/row:visible">

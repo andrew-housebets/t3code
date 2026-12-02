@@ -30,18 +30,18 @@ export function SidebarNavRows(props: {
 }) {
   const gt = useGT();
   return (
-    <nav data-sidebar-nav aria-label={gt("Project pages")} className="mt-1 flex flex-col gap-px">
+    <nav data-sidebar-nav aria-label={gt`Project pages`} className="mt-1 flex flex-col gap-px">
       {props.onOpenArtifacts === null ? null : (
         <NavRow
           row="artifacts"
-          label={gt("Artifacts")}
+          label={gt`Artifacts`}
           Icon={LibraryIcon}
           onClick={props.onOpenArtifacts}
         />
       )}
       <NavRow
         row="scheduled"
-        label={gt("Scheduled", { $context: "sidebar link to scheduled tasks" })}
+        label={gt({ context: "sidebar link to scheduled tasks" })`Scheduled`}
         Icon={CalendarClockIcon}
         onClick={props.onOpenScheduled}
       />
@@ -68,7 +68,7 @@ export function SidebarPinnedProjects(props: {
         data-sidebar-pinned-projects-label
         className="px-2 pt-1 pb-1 text-xs font-medium text-sidebar-muted-foreground"
       >
-        {gt("Pinned", { $context: "sidebar section" })}
+        {gt({ context: "sidebar section" })`Pinned`}
       </h2>
       {props.entries.map((entry) => {
         const { group, coordinator, needsYou } = entry;
@@ -93,7 +93,7 @@ export function SidebarPinnedProjects(props: {
             {needsYou ? (
               <span className="size-1.5 shrink-0 rounded-full bg-warning">
                 <span className="sr-only">
-                  {gt(", needs you", { $context: "screen reader suffix after a project name" })}
+                  {gt({ context: "screen reader suffix after a project name" })`, needs you`}
                 </span>
               </span>
             ) : null}

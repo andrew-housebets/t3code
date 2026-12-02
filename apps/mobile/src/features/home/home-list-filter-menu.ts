@@ -47,10 +47,10 @@ export function buildHomeListFilterMenuItems(
   const items: AppBarMenuItem[] = [
     {
       id: "environment",
-      title: resolve(msg("Environment", { $context: "filter menu heading" })),
+      title: resolve(msg({ context: "filter menu heading" })`Environment`),
       items: [
         {
-          id: "environment:all",
+          id: "all-environments",
           title: resolve(msg("All environments")),
           subtitle: resolve(msg("Show threads from every environment")),
           selected: props.selectedEnvironmentId === null,
@@ -69,7 +69,7 @@ export function buildHomeListFilterMenuItems(
   if (props.projects.length > 0) {
     items.push({
       id: "project",
-      title: resolve(msg("Project", { $context: "filter menu heading" })),
+      title: resolve(msg({ context: "filter menu heading" })`Project`),
       items: [
         {
           id: "project:all",
@@ -90,7 +90,7 @@ export function buildHomeListFilterMenuItems(
 
   items.push({
     id: "arrangement",
-    title: resolve(msg("Arrangement", { $context: "menu heading, how threads are arranged" })),
+    title: resolve(msg({ context: "menu heading, how threads are arranged" })`Arrangement`),
     items: [
       {
         id: "arrangement:group-by-project",

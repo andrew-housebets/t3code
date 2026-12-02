@@ -1,4 +1,3 @@
-import { APP_BASE_NAME } from "../../branding";
 import { useGT } from "gt-react";
 import type {
   EditorId,
@@ -136,10 +135,8 @@ export function RightPanelSurfaceContent(props: {
       if (!pullRequest.supported) {
         return (
           <PullRequestsUnavailableState
-            title={gt("Pull requests unavailable")}
-            error={gt("Update this environment's {app} server to browse pull requests.", {
-              app: APP_BASE_NAME,
-            })}
+            title={gt`Pull requests unavailable`}
+            error={gt`Update this environment's T3 Code server to browse pull requests.`}
           />
         );
       }
@@ -196,10 +193,8 @@ export function RightPanelSurfaceContent(props: {
       if (!props.issuesSupported) {
         return (
           <PullRequestsUnavailableState
-            title={gt("Issues unavailable")}
-            error={gt("Update this environment's {app} server to browse issues.", {
-              app: APP_BASE_NAME,
-            })}
+            title={gt`Issues unavailable`}
+            error={gt`Update this environment's T3 Code server to browse issues.`}
           />
         );
       }

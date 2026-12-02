@@ -11,28 +11,40 @@ const renameBrand = isRenaming
   : (value) => value;
 const rename = (value, moduleId) => renameBrand(value, names, moduleId);
 
-// Forks rename the app and its relay service in every bundled string.
+const renameStrings = {
+  StringLiteral(path, state) {
+    path.node.value = rename(path.node.value, state.filename);
+  },
+  JSXText(path, state) {
+    path.node.value = rename(path.node.value, state.filename);
+  },
+  TemplateElement(path, state) {
+    path.node.value.raw = rename(path.node.value.raw, state.filename);
+    if (path.node.value.cooked != null) {
+      path.node.value.cooked = rename(path.node.value.cooked, state.filename);
+    }
+  },
+};
+
+// Forks rename the app and its relay service in every bundled string. The whole file is
+// renamed on entry, before GT hashes any message in the same traversal.
 const brandPlugin = () => ({
   visitor: {
-    StringLiteral(path, state) {
-      path.node.value = rename(path.node.value, state.filename);
-    },
-    JSXText(path, state) {
-      path.node.value = rename(path.node.value, state.filename);
-    },
-    TemplateElement(path, state) {
-      path.node.value.raw = rename(path.node.value.raw, state.filename);
-      if (path.node.value.cooked != null) {
-        path.node.value.cooked = rename(path.node.value.cooked, state.filename);
-      }
+    Program(path, state) {
+      path.traverse(renameStrings, state);
     },
   },
 });
 
+const { precomputeMessages, lowerTaggedTemplates } = require("@generaltranslation/compiler/babel");
+
 module.exports = function (api) {
   api.cache(!isRenaming);
   return {
+    // GT's plugins run before the preset's compiler. The first hashes each message at build time,
+    // which Hermes is slow to do on a phone. The second turns tagged templates into calls: React
+    // Compiler skips a component that holds a tagged template with a value in it.
+    plugins: [...(isRenaming ? [brandPlugin] : []), precomputeMessages, lowerTaggedTemplates],
     presets: [["babel-preset-expo", { unstable_transformImportMeta: true }]],
-    plugins: isRenaming ? [brandPlugin] : [],
   };
 };

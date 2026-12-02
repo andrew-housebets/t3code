@@ -100,7 +100,7 @@ export function newCoordinatorPaletteItem(
         New coordinator in <Var>{projectTitle}</Var>
       </T>
     ),
-    searchTitle: resolve(msg("New coordinator in {project}", { project: searchTitle })),
+    searchTitle: resolve(msg`New coordinator in ${{ project: searchTitle }}`),
     icon: <NetworkIcon className={ITEM_ICON_CLASS} />,
     run,
   };
@@ -163,19 +163,19 @@ export function ThreadOverviewHeaderButton({ threadRef }: { readonly threadRef: 
             <Button
               size="xs"
               variant="ghost-muted"
-              aria-label={waiting ? gt("Threads, needs you") : gt("Threads")}
+              aria-label={waiting ? gt`Threads, needs you` : gt`Threads`}
               onClick={() => openOverview(threadRef)}
             />
           }
         >
           <BotIcon aria-hidden />
-          <span className="@max-[48rem]/chat-header:sr-only">{gt("Threads")}</span>
+          <span className="@max-[48rem]/chat-header:sr-only">{gt`Threads`}</span>
           {waiting ? <span aria-hidden className="size-1.5 rounded-full bg-warning" /> : null}
         </TooltipTrigger>
         <TooltipPopup side="top">
           {waiting
-            ? gt("Something here needs you: a question, a failure or a review")
-            : gt("Threads this thread started")}
+            ? gt`Something here needs you: a question, a failure or a review`
+            : gt`Threads this thread started`}
         </TooltipPopup>
       </Tooltip>
       <Tooltip>
@@ -184,16 +184,14 @@ export function ThreadOverviewHeaderButton({ threadRef }: { readonly threadRef: 
             <Button
               size="xs"
               variant="ghost-muted"
-              aria-label={gt("Library", {
-                $context: "panel of files a project's threads produced",
-              })}
+              aria-label={gt({ context: "panel of files a project's threads produced" })`Library`}
               onClick={() => useRightPanelStore.getState().open(threadRef, "library")}
             />
           }
         >
           <LibraryIcon aria-hidden />
           <span className="@max-[48rem]/chat-header:sr-only">
-            {gt("Library", { $context: "panel of files a project's threads produced" })}
+            {gt({ context: "panel of files a project's threads produced" })`Library`}
           </span>
         </TooltipTrigger>
         <TooltipPopup side="top">
@@ -203,7 +201,7 @@ export function ThreadOverviewHeaderButton({ threadRef }: { readonly threadRef: 
       <Menu>
         <MenuTrigger
           render={
-            <Button size="icon-xs" variant="ghost-muted" aria-label={gt("More project panels")} />
+            <Button size="icon-xs" variant="ghost-muted" aria-label={gt`More project panels`} />
           }
         >
           <EllipsisIcon aria-hidden />

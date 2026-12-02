@@ -1,4 +1,3 @@
-import { APP_BASE_NAME } from "../branding";
 import { type EnvironmentId, SourceControlProviderKind } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
@@ -46,7 +45,7 @@ function showStarPrompt(environmentId: EnvironmentId) {
       toastManager.update(id, {
         type: "success",
         title: m(msg("Thanks for the star!")),
-        description: m(msg("It really helps {app} grow.", { app: APP_BASE_NAME })),
+        description: m(msg`It really helps T3 Code grow.`),
         timeout: 5_000,
         actionProps: undefined,
         data: {},
@@ -62,7 +61,7 @@ function showStarPrompt(environmentId: EnvironmentId) {
     });
   };
   const id = toastManager.add({
-    title: m(msg("Enjoying {app}?", { app: APP_BASE_NAME })),
+    title: m(msg`Enjoying T3 Code?`),
     description: m(msg("Give us a star on GitHub to let us know!")),
     timeout: 0,
     onClose: dismiss,

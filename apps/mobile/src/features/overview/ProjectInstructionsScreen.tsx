@@ -14,7 +14,7 @@ import {
 import type { StaticScreenProps } from "@react-navigation/native";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 import { createModelSelection } from "@t3tools/shared/model";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useState, type ComponentProps } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -41,28 +41,26 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 const FIELDS = [
   {
     key: "instructions",
-    label: msg("Instructions", { $context: "section title, guidance given to agents" }),
+    label: msg({ context: "section title, guidance given to agents" })`Instructions`,
     placeholder: msg(
       "How work in this project should be done: conventions, commands, review rules.",
     ),
   },
   {
     key: "memory",
-    label: msg("Memory", { $context: "section title, notes agents start with" }),
+    label: msg({ context: "section title, notes agents start with" })`Memory`,
     placeholder: msg("What threads should know going in: decisions, links, where things live."),
   },
   {
     key: "folders",
     label: msg("Supplementary folders"),
-    placeholder: msg(
-      "Other folders or repositories threads may read, one absolute path per line.\n{examplePath} # the backend this app calls",
-      { examplePath: "/home/me/code/api" },
-    ),
+    placeholder: msg`Other folders or repositories threads may read, one absolute path per line.
+${{ examplePath: "/home/me/code/api" }} # the backend this app calls`,
   },
 ] as const satisfies ReadonlyArray<{
   readonly key: keyof ProjectContextFiles;
-  readonly label: string;
-  readonly placeholder: string;
+  readonly label: string | Msg;
+  readonly placeholder: string | Msg;
 }>;
 
 const MODEL_ROWS = [
@@ -73,8 +71,8 @@ const MODEL_ROWS = [
   },
 ] as const satisfies ReadonlyArray<{
   readonly key: keyof ProjectModelDefaults;
-  readonly label: string;
-  readonly unset: string;
+  readonly label: string | Msg;
+  readonly unset: string | Msg;
 }>;
 
 const DEFAULT_MODEL_ACTION = "default";
@@ -91,7 +89,7 @@ export function ProjectInstructionsRouteScreen({
   const insets = useSafeAreaInsets();
   const gt = useGT();
   return (
-    <SettingsScreen title={gt("Project instructions")}>
+    <SettingsScreen title={gt`Project instructions`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
@@ -133,7 +131,7 @@ export function ProjectModelDefaultRows(props: {
   const save = async (next: ProjectModelDefaults) => {
     const result = await write({ environmentId, input: { projectId, defaults: next } });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      Dialog.alert(gt("Default model not saved"), errorMessage(squashAtomCommandFailure(result)));
+      Dialog.alert(gt`Default model not saved`, errorMessage(squashAtomCommandFailure(result)));
     }
     saved.refresh();
   };
@@ -149,9 +147,7 @@ export function ProjectModelDefaultRows(props: {
   };
 
   return (
-    <SettingsSection
-      title={gt("Coordinator", { $context: "thread that coordinates other threads" })}
-    >
+    <SettingsSection title={gt({ context: "thread that coordinates other threads" })`Coordinator`}>
       {MODEL_ROWS.flatMap(({ key, label, unset }, index) => {
         const selection = defaults[key];
         const modelRow = (
@@ -160,7 +156,7 @@ export function ProjectModelDefaultRows(props: {
             label={m(label)}
             value={
               selection === null
-                ? gt("Default", { $context: "no model chosen, the usual default applies" })
+                ? gt({ context: "no model chosen, the usual default applies" })`Default`
                 : labelOf(selection)
             }
             detail={selection === null ? m(unset) : labelOf(selection)}
@@ -169,7 +165,7 @@ export function ProjectModelDefaultRows(props: {
             actions={[
               {
                 id: DEFAULT_MODEL_ACTION,
-                title: gt("Default", { $context: "no model chosen, the usual default applies" }),
+                title: gt({ context: "no model chosen, the usual default applies" })`Default`,
                 state: selection === null ? "on" : "off",
               },
               ...groupByProvider(options).map((group) => ({
@@ -212,7 +208,7 @@ export function ProjectModelDefaultRows(props: {
         const chosenChoice = choices.find((choice) => choice.id === chosen);
         const chosenLabel =
           chosenChoice?.label ??
-          gt("Default", { $context: "no reasoning effort chosen, the usual default applies" });
+          gt({ context: "no reasoning effort chosen, the usual default applies" })`Default`;
         return [
           modelRow,
           <MenuRow
@@ -225,9 +221,9 @@ export function ProjectModelDefaultRows(props: {
             actions={[
               {
                 id: DEFAULT_EFFORT_ACTION,
-                title: gt("Default", {
-                  $context: "no reasoning effort chosen, the usual default applies",
-                }),
+                title: gt({
+                  context: "no reasoning effort chosen, the usual default applies",
+                })`Default`,
                 state: chosenChoice === undefined ? "on" : "off",
               },
               ...choices.map((choice) => ({
@@ -340,7 +336,7 @@ function ProjectContextFields(props: {
     }
     if (!isAtomCommandInterrupted(result)) {
       Dialog.alert(
-        gt("Could not save project instructions"),
+        gt`Could not save project instructions`,
         errorMessage(squashAtomCommandFailure(result)),
       );
     }
@@ -387,13 +383,13 @@ function ProjectContextFields(props: {
         {dirty ? (
           <View className="flex-row justify-end gap-2">
             <Button
-              label={gt("Discard", { $context: "verb, discards unsaved edits" })}
+              label={gt({ context: "verb, discards unsaved edits" })`Discard`}
               tone="secondary"
               disabled={saving}
               onPress={() => setDraft(null)}
             />
             <Button
-              label={gt("Save")}
+              label={gt`Save`}
               disabled={saving || overLimit}
               loading={saving}
               onPress={() => void save()}

@@ -55,7 +55,7 @@ function ScheduledTaskRow(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not update scheduled task"),
+          title: gt`Could not update scheduled task`,
           description: error instanceof Error ? error.message : undefined,
         }),
       );
@@ -64,19 +64,19 @@ function ScheduledTaskRow(props: {
   const next =
     task.blockedByPolicy ??
     (!task.enabled
-      ? gt("Paused")
+      ? gt`Paused`
       : task.schedule.type === "webhook"
-        ? gt("Listening")
+        ? gt`Listening`
         : task.nextRunAt === null
-          ? gt("Not scheduled")
-          : gt("Next {time}", {
+          ? gt`Not scheduled`
+          : gt`Next ${{
               time: formatUpcomingTimestamp(
                 task.nextRunAt,
                 timestampFormat,
                 props.nowMs,
                 props.timeZone,
               ),
-            }));
+            }}`);
   return (
     <li data-project-scheduled-row className="flex items-center gap-3 px-3 py-2">
       <span className="flex min-w-0 flex-1 flex-col">
@@ -96,9 +96,7 @@ function ScheduledTaskRow(props: {
         checked={task.enabled}
         disabled={!canOperate}
         aria-label={
-          task.enabled
-            ? gt("Pause {title}", { title: task.title })
-            : gt("Resume {title}", { title: task.title })
+          task.enabled ? gt`Pause ${{ title: task.title }}` : gt`Resume ${{ title: task.title }}`
         }
         onCheckedChange={() => void toggle()}
       />

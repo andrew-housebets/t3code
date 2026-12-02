@@ -64,6 +64,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Both write files on the host, into the project's Library.
   [WS_METHODS.projectContextAddLibraryFile]: AuthFilesystemWriteScope,
   [WS_METHODS.projectContextRemoveLibraryFile]: AuthFilesystemWriteScope,
+  [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlStar]: AuthSourceControlWriteScope,

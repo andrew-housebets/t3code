@@ -49,7 +49,7 @@ export function CoordinatorModelSettingsRow(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Default model not saved"),
+          title: gt`Default model not saved`,
           description: error instanceof Error ? error.message : undefined,
         }),
       );
@@ -64,20 +64,20 @@ export function CoordinatorModelSettingsRow(props: {
     void save({ coordinatorModelSelection: value });
   return (
     <SettingsRow
-      title={gt("Coordinator model")}
+      title={gt`Coordinator model`}
       description={
         shown === null
-          ? gt("No providers available.")
+          ? gt`No providers available.`
           : selection === null
-            ? gt("New coordinators start on the usual default model.")
-            : gt("Model this project's coordinator starts on.")
+            ? gt`New coordinators start on the usual default model.`
+            : gt`Model this project's coordinator starts on.`
       }
       control={
         shown === null ? null : (
           <div data-project-model-defaults className="flex min-w-0 flex-wrap items-center gap-1.5">
             {selection !== null && canWrite ? (
               <Button size="xs" variant="ghost-muted" onClick={() => setSelection(null)}>
-                {gt("Reset", { $context: "verb, returns to the default model" })}
+                {gt({ context: "verb, returns to the default model" })`Reset`}
               </Button>
             ) : null}
             <ProviderModelPicker
@@ -96,7 +96,7 @@ export function CoordinatorModelSettingsRow(props: {
               isComposerOwned={false}
               triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
               {...(selection === null
-                ? { triggerLabel: gt("Default", { $context: "no model chosen for this project" }) }
+                ? { triggerLabel: gt({ context: "no model chosen for this project" })`Default` }
                 : {})}
               onInstanceModelChange={(instanceId, model) =>
                 setSelection(pickModelSelection(selection, instanceId, model))

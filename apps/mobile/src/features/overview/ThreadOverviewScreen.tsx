@@ -29,7 +29,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, part, plural, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -92,11 +92,11 @@ type RowAction = "resolve" | "reopen" | "stop";
 const ROW_ACTIONS = {
   resolve: { label: msg("Mark resolved"), failure: msg("Could not mark resolved") },
   reopen: {
-    label: msg("Reopen", { $context: "verb, makes a resolved thread active again" }),
+    label: msg({ context: "verb, makes a resolved thread active again" })`Reopen`,
     failure: msg("Could not reopen"),
   },
   stop: { label: msg("Stop thread"), failure: msg("Could not stop the thread") },
-} satisfies Record<RowAction, { readonly label: string; readonly failure: string }>;
+} satisfies Record<RowAction, { readonly label: string | Msg; readonly failure: string | Msg }>;
 
 /** Settling refuses an active or blocked run, so a thread with a live run offers Stop instead. */
 const rowActionsOf = (thread: EnvironmentThreadShell): ReadonlyArray<RowAction> =>
@@ -108,8 +108,8 @@ const rowActionsOf = (thread: EnvironmentThreadShell): ReadonlyArray<RowAction> 
 
 const TAB_OPTIONS = [
   { value: "threads", label: msg("Threads") },
-  { value: "library", label: msg("Library", { $context: "tab, files a project keeps" }) },
-  { value: "scheduled", label: msg("Scheduled", { $context: "tab, scheduled tasks" }) },
+  { value: "library", label: msg({ context: "tab, files a project keeps" })`Library` },
+  { value: "scheduled", label: msg({ context: "tab, scheduled tasks" })`Scheduled` },
 ] as const;
 
 export function ThreadOverviewRouteScreen({
@@ -163,7 +163,7 @@ export function ThreadOverview(props: {
     tab === "library" && addFiles.allowed
       ? [
           {
-            accessibilityLabel: gt("Add files to the Library"),
+            accessibilityLabel: gt`Add files to the Library`,
             icon: "plus",
             loading: addFiles.adding,
             disabled: addFiles.adding,
@@ -181,18 +181,18 @@ export function ThreadOverview(props: {
   return (
     <SheetPane surface="screen">
       <AppBar
-        title={gt("Overview")}
+        title={gt`Overview`}
         onBack={props.onBack}
         onBackToList={props.onBack}
         actions={actions}
         menus={[
           {
-            title: gt("Project"),
+            title: gt`Project`,
             icon: "ellipsis",
             items: [
               {
                 id: "project-instructions",
-                title: gt("Project instructions"),
+                title: gt`Project instructions`,
                 icon: "doc.text",
                 onPress: () =>
                   navigation.navigate("ProjectInstructions", {
@@ -318,7 +318,7 @@ function OverviewThreadsTab(props: {
               <T>Could not load delegated threads.</T>
             </Text>
             <Button
-              label={gt("Retry")}
+              label={gt`Retry`}
               size="compact"
               onPress={() =>
                 threadFamilies.refresh(appAtomRegistry, threadRef.environmentId, threadRef.threadId)
@@ -328,8 +328,8 @@ function OverviewThreadsTab(props: {
         ) : (
           <Text className="text-center text-sm text-foreground-muted">
             {read === "pending"
-              ? gt("Loading threads…")
-              : gt("Threads this thread starts will appear here.")}
+              ? gt`Loading threads…`
+              : gt`Threads this thread starts will appear here.`}
           </Text>
         )}
       </View>
@@ -346,12 +346,12 @@ function OverviewThreadsTab(props: {
         <View className="pb-4">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Open all artifacts in the Library")}
+            accessibilityLabel={gt`Open all artifacts in the Library`}
             onPress={() => props.onOpenLibrary(null)}
             className="flex-row items-center gap-1 px-4 pb-2 active:opacity-70"
           >
             <Text className="text-sm text-foreground-muted">
-              {gt("Artifacts", { $context: "files and pages a project's threads produced" })}
+              {gt({ context: "files and pages a project's threads produced" })`Artifacts`}
             </Text>
             <SymbolView name="chevron.right" size={11} tintColorClassName="accent-icon-muted" />
           </Pressable>
@@ -361,7 +361,7 @@ function OverviewThreadsTab(props: {
                 <Pressable
                   key={artifact.id}
                   accessibilityRole="button"
-                  accessibilityLabel={gt("Open {title}", { title: artifact.title })}
+                  accessibilityLabel={gt`Open ${{ title: artifact.title }}`}
                   onPress={() =>
                     props.libraryPath === null
                       ? props.onOpenLibrary(artifact.threadId)
@@ -465,7 +465,7 @@ function OverviewRow(props: {
       <Pressable
         accessibilityRole="link"
         accessibilityLabel={`${thread.title}, ${label}`}
-        accessibilityHint={gt("Opens the thread. Long press for actions.")}
+        accessibilityHint={gt`Opens the thread. Long press for actions.`}
         onPress={props.onOpen}
         className="flex-row gap-3 px-4 py-2.5 active:bg-subtle"
       >
@@ -503,9 +503,13 @@ function OverviewRow(props: {
                 tintColorClassName="accent-icon-muted"
               />
               <Text className="text-sm text-foreground-secondary">
-                {gt("{count, plural, one {{count} artifact} other {{count} artifacts}}", {
-                  count: props.artifactCount,
-                })}
+                {gt`${plural(
+                  { count: props.artifactCount },
+                  {
+                    one: part`${{ count: props.artifactCount }} artifact`,
+                    other: part`${{ count: props.artifactCount }} artifacts`,
+                  },
+                )}`}
               </Text>
             </Pressable>
           ) : null}

@@ -10,7 +10,7 @@ import {
   type ProjectId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { useId, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -27,7 +27,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 const FIELDS = [
   {
     key: "instructions",
-    label: msg("Instructions", { $context: "how work in a project should be done" }),
+    label: msg({ context: "how work in a project should be done" })`Instructions`,
     rows: 8,
     placeholder: msg(
       "How work in this project should be done: conventions, commands, review rules.",
@@ -35,7 +35,7 @@ const FIELDS = [
   },
   {
     key: "memory",
-    label: msg("Memory", { $context: "notes a project's threads start with" }),
+    label: msg({ context: "notes a project's threads start with" })`Memory`,
     rows: 8,
     placeholder: msg("What threads should know going in: decisions, links, where things live."),
   },
@@ -49,9 +49,9 @@ const FIELDS = [
   },
 ] as const satisfies ReadonlyArray<{
   readonly key: keyof ProjectContextFiles;
-  readonly label: string;
+  readonly label: string | Msg;
   readonly rows: number;
-  readonly placeholder: string;
+  readonly placeholder: string | Msg;
 }>;
 
 /** Edits the standing context every delegated thread in the project starts with. */
@@ -101,7 +101,7 @@ export function ProjectInstructionsEditor(props: {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt("Could not save project instructions"),
+        title: gt`Could not save project instructions`,
         description: error instanceof Error ? error.message : undefined,
       }),
     );
@@ -145,7 +145,7 @@ export function ProjectInstructionsEditor(props: {
               <T>Discard</T>
             </Button>
             <Button size="sm" disabled={saving || overLimit} onClick={() => void save()}>
-              {gt("Save")}
+              {gt`Save`}
             </Button>
           </div>
         ) : null}
