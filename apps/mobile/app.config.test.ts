@@ -55,7 +55,7 @@ it.each([
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
   expect(config.ios?.infoPlist?.NSPhotoLibraryAddUsageDescription).toBe(
-    "Allow T3 Code to save images to your photo library.",
+    "Allow T3 Code to save images and videos to your photo library.",
   );
 });
 
@@ -76,7 +76,7 @@ it("signs fork builds with their own identity and no upstream Expo project", asy
   expect(config.updates?.enabled).toBe(false);
   expect(config.name).toBe("Fork Code");
   expect(config.ios?.infoPlist?.NSPhotoLibraryAddUsageDescription).toBe(
-    "Allow Fork Code to save images to your photo library.",
+    "Allow Fork Code to save images and videos to your photo library.",
   );
   expect(JSON.stringify(config.plugins)).not.toContain("Allow T3 Code");
   expect(JSON.stringify(config.plugins)).toContain(
