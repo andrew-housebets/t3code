@@ -106,6 +106,7 @@ function makeEnvironmentLinks(
     listForUser: () => Effect.succeed([]),
     getForUser: () => Effect.succeed(null),
     findActiveManagedForEnvironment: () => Effect.succeed([]),
+    updateLiveActivityPreference: () => Effect.die("unexpected Live Activity preference update"),
     setHoldWebhooksWhileOffline: () => Effect.void,
     revokeForUser: () => Effect.succeed(false),
     ...overrides,
@@ -491,6 +492,22 @@ describe("makeAggregateState", () => {
 
     expect(aggregate?.activeCount).toBe(1);
     expect(aggregate?.activities).toMatchObject([{ threadId: "thread-fresh" }]);
+  });
+
+  it("titles every state B4SED Code", () => {
+    const completed: RelayAgentActivityState = {
+      ...state,
+      phase: "completed",
+      updatedAt: "1970-01-01T03:00:00.000Z",
+    };
+    const fresh: RelayAgentActivityState = { ...state, updatedAt: "1970-01-01T03:00:00.000Z" };
+    const titles = [
+      makeAggregateState({ activeStates: [fresh], terminalState: null, nowMs: 3 * hourMs }),
+      makeAggregateState({ activeStates: [], terminalState: completed, nowMs: 3 * hourMs }),
+      makeAggregateState({ activeStates: [completed], terminalState: null, nowMs: 3 * hourMs }),
+    ].map((aggregate) => aggregate?.title);
+
+    expect(titles).toEqual(["B4SED Code", "B4SED Code", "B4SED Code"]);
   });
 
   it("returns null when every row has expired and nothing terminal remains", () => {
