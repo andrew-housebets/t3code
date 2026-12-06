@@ -740,7 +740,7 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
-  it.effect.each(["application-active-probe", "application-active-long"] as const)(
+  it.effect.each(["application-active"] as const)(
     "stays live while a %s wakeup catches up on the live session",
     (reason) =>
       Effect.gen(function* () {
@@ -771,7 +771,7 @@ describe("EnvironmentThreads", () => {
       yield* Queue.offer(harness.inputs, synchronized());
       yield* awaitThreadState(harness.observed, (value) => value.status === "live");
 
-      yield* Queue.offer(harness.wakeups, "application-active-probe");
+      yield* Queue.offer(harness.wakeups, "application-active");
       yield* SubscriptionRef.changes(harness.subscriptionCount).pipe(
         Stream.filter((count) => count >= 2),
         Stream.runHead,
