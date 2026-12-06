@@ -208,6 +208,12 @@ function renameCatalogValue(value: unknown, rename: (text: string) => string): u
  * catalog. This adds, for every way the build renames an English entry, the hash of the renamed
  * text with its renamed translation. Committed keys stay for sources the rename leaves alone.
  */
+// A key's hash inputs depend only on its English entry, so every locale of an app shares them.
+const hashInputsByKey = new WeakMap<
+  HashSource,
+  Map<string, { context: string | undefined; dataFormat: DataFormat }>
+>();
+
 export function renameBrandCatalog(input: {
   readonly catalog: BrandCatalog;
   readonly english: BrandCatalog;
@@ -223,7 +229,12 @@ export function renameBrandCatalog(input: {
     const translation = catalog[key];
     if (translation === undefined) continue;
     const sourceText = JSON.stringify(source);
-    let inputs: { context: string | undefined; dataFormat: DataFormat } | undefined;
+    let knownInputs = hashInputsByKey.get(hashSource);
+    if (knownInputs === undefined) {
+      knownInputs = new Map();
+      hashInputsByKey.set(hashSource, knownInputs);
+    }
+    let inputs = knownInputs.get(key);
     for (const moduleId of CATALOG_VARIANT_MODULES) {
       const rename = (text: string) => renameBrand(text, names, moduleId);
       const renamedSource = renameCatalogValue(source, rename);
@@ -247,6 +258,7 @@ export function renameBrandCatalog(input: {
             `Cannot rename the catalog entry ${key}: no GT hash of its English text matches.`,
           );
         }
+        knownInputs.set(key, inputs);
       }
       // A translation inflects the name ("T3-Konto", "Conta T3"), so it follows the English: once
       // the rename leaves no upstream name there, none stays in the translation either.
