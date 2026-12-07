@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 
 import type { DesktopCliCommandState } from "@t3tools/contracts";
+import { CliCommandNames } from "@t3tools/shared/cliCommand";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -87,8 +88,12 @@ export const make = Effect.gen(function* () {
   const path = environment.path;
   const windows = environment.platform === "win32";
   const launcher = DesktopCliShim.launcherPath(environment);
+  const names = yield* CliCommandNames;
+  const linkIn = (directory: string) => path.join(directory, names.command);
   const binDirectory = path.dirname(launcher);
   const ownedPathMarker = path.join(environment.stateDir, "cli-command-path-entry");
+  // Written before PATH changes, so a retry can claim an entry whose record failed.
+  const pendingPathMarker = path.join(environment.stateDir, "cli-command-path-entry-pending");
   const firstLaunchMarker = path.join(environment.stateDir, "cli-command-first-launch");
 
   const fail = (message: string) => new DesktopCliCommandError({ message });
@@ -110,7 +115,7 @@ export const make = Effect.gen(function* () {
       const info = yield* fs.stat(link);
       if (info.type !== "File" || Number(info.size) > 16_384) return false;
       const content = yield* fs.readFileString(link);
-      return content.includes(DesktopCliShim.MARKER);
+      return DesktopCliShim.isMarked(content);
     },
     Effect.orElseSucceed(() => false),
   );
@@ -123,7 +128,7 @@ export const make = Effect.gen(function* () {
       if (resolved !== ours) return false;
       const info = yield* fs.stat(candidate);
       if (info.type !== "File" || Number(info.size) > 16_384) return false;
-      return (yield* fs.readFileString(candidate)).includes(DesktopCliShim.MARKER);
+      return DesktopCliShim.isMarked(yield* fs.readFileString(candidate));
     },
     Effect.orElseSucceed(() => false),
   );
@@ -172,7 +177,7 @@ export const make = Effect.gen(function* () {
 
   const firstOnPath = Effect.gen(function* () {
     for (const directory of pathEntries(env.PATH, ":")) {
-      const candidate = path.join(directory, "t3");
+      const candidate = linkIn(directory);
       if (yield* isExecutableFile(candidate)) return Option.some(candidate);
     }
     return Option.none<string>();
@@ -201,7 +206,7 @@ export const make = Effect.gen(function* () {
         : Option.none<string>();
     }
     for (const directory of knownLocations(environment.homeDirectory, environment.platform)) {
-      const link = path.join(directory, "t3");
+      const link = linkIn(directory);
       if (yield* isOurLink(link)) return Option.some(link);
     }
     return Option.none<string>();
@@ -303,11 +308,37 @@ export const make = Effect.gen(function* () {
         );
       }
       const entries = pathEntries(yield* readUserPath, ";");
-      if (!entries.some((entry) => sameWindowsPath(entry, binDirectory))) {
-        yield* writeUserPath([...entries, binDirectory].join(";"));
+      const present = entries.some((entry) => sameWindowsPath(entry, binDirectory));
+      if (!present) {
+        yield* fs
+          .writeFileString(pendingPathMarker, `${binDirectory}\n`)
+          .pipe(
+            Effect.mapError(() =>
+              fail("Could not record t3 on your PATH, so it was left unchanged."),
+            ),
+          );
+        // PowerShell can fail after setting PATH (e.g. on the change notification), so the pending
+        // record is dropped only when the entry did not land.
+        yield* writeUserPath([...entries, binDirectory].join(";")).pipe(
+          Effect.tapError(() =>
+            readUserPath.pipe(
+              Effect.map((value) =>
+                pathEntries(value, ";").some((entry) => sameWindowsPath(entry, binDirectory)),
+              ),
+              Effect.orElseSucceed(() => false),
+              Effect.flatMap((landed) =>
+                landed ? Effect.void : fs.remove(pendingPathMarker).pipe(Effect.ignore),
+              ),
+            ),
+          ),
+        );
+      }
+      // An entry already present is ours only if an earlier install began adding it.
+      if (!present || (!(yield* exists(ownedPathMarker)) && (yield* exists(pendingPathMarker)))) {
         yield* fs
           .writeFileString(ownedPathMarker, `${binDirectory}\n`)
           .pipe(Effect.mapError(() => fail("Added t3 to your PATH but could not record it.")));
+        yield* fs.remove(pendingPathMarker).pipe(Effect.ignore);
       }
       return yield* state;
     }
@@ -332,7 +363,7 @@ export const make = Effect.gen(function* () {
       ...candidates.filter((candidate) => onPath.includes(candidate)),
       ...candidates.filter((candidate) => !onPath.includes(candidate)),
     ])) {
-      const link = path.join(directory, "t3");
+      const link = linkIn(directory);
       const created = (yield* exists(directory))
         ? yield* writableDirectory(directory)
         : yield* fs.makeDirectory(directory, { recursive: true }).pipe(
@@ -362,6 +393,10 @@ export const make = Effect.gen(function* () {
       if (replaced !== undefined && replaced !== link) {
         yield* fs.remove(replaced).pipe(Effect.ignore);
       }
+      // An alias never replaces what is already at its path.
+      for (const alias of names.aliases) {
+        yield* fs.symlink(launcher, path.join(directory, alias)).pipe(Effect.ignore);
+      }
       return yield* state;
     }
     return yield* fail(
@@ -379,12 +414,19 @@ export const make = Effect.gen(function* () {
         if (kept.length !== entries.length) yield* writeUserPath(kept.join(";"));
         yield* fs.remove(ownedPathMarker).pipe(Effect.ignore);
       }
+      yield* fs.remove(pendingPathMarker).pipe(Effect.ignore);
       return yield* state;
     }
     for (const directory of knownLocations(environment.homeDirectory, environment.platform)) {
-      const link = path.join(directory, "t3");
+      const link = linkIn(directory);
       if (yield* isOurLink(link)) {
         yield* fs.remove(link).pipe(Effect.mapError(() => fail(`Could not remove ${link}.`)));
+      }
+      for (const alias of names.aliases) {
+        const aliasLink = path.join(directory, alias);
+        if ((yield* isOurLink(aliasLink)) && (yield* leadsHere(aliasLink))) {
+          yield* fs.remove(aliasLink).pipe(Effect.ignore);
+        }
       }
     }
     return yield* state;
@@ -418,7 +460,18 @@ export const make = Effect.gen(function* () {
 
   const installOnFirstLaunch: DesktopCliCommand["Service"]["installOnFirstLaunch"] = Effect.gen(
     function* () {
-      if (!environment.isPackaged || (yield* exists(firstLaunchMarker))) return;
+      // A link this app made under an alias name gets the command's own name beside it.
+      for (const directory of knownLocations(environment.homeDirectory, environment.platform)) {
+        for (const alias of names.aliases) {
+          const aliasLink = path.join(directory, alias);
+          if ((yield* isOurLink(aliasLink)) && (yield* leadsHere(aliasLink))) {
+            yield* fs.symlink(launcher, linkIn(directory)).pipe(Effect.ignore);
+          }
+        }
+      }
+      // A fork build must not claim the shared `t3` name; its Settings can still install it.
+      if (!environment.isPackaged || Option.isSome(environment.forkIdentity)) return;
+      if (yield* exists(firstLaunchMarker)) return;
       // Mark first so a failed or removed install is never retried behind the user's back.
       yield* fs.writeFileString(firstLaunchMarker, "");
       if (!freshInstall) {

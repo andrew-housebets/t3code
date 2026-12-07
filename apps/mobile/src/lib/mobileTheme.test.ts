@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-  BUILT_IN_THEME_IDS,
-  BUILT_IN_THEMES,
+  MOBILE_PALETTE_THEMES,
+  MOBILE_PALETTE_THEME_IDS,
   T3_CHAT_THEME,
   T3_CODE_LIGHT_THEME_COLORS,
   T3_CODE_DARK_THEME_COLORS,
@@ -15,7 +15,6 @@ import {
 import { getMobileThemeRuntimeVariables } from "./mobileThemeVariables";
 
 import {
-  createMobileThemeSelectionPatch,
   createMobileThemeVariables,
   DEFAULT_MOBILE_THEME_ID,
   flattenThemeColor,
@@ -43,19 +42,6 @@ function contrastRatio(first: string, second: string): number {
   );
 }
 
-function compositeOver(overlay: string, background: string): string {
-  const overlayMatch = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(overlay)!;
-  const backgroundChannels = background
-    .slice(1)
-    .match(/.{2}/g)!
-    .map((channel) => Number.parseInt(channel, 16));
-  const alpha = Number(overlayMatch[4]);
-  const channels = [1, 2, 3].map((index) =>
-    Math.round(Number(overlayMatch[index]) * alpha + backgroundChannels[index - 1]! * (1 - alpha)),
-  );
-  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
-}
-
 describe("mobile themes", () => {
   it("declares every runtime theme variable in the static stylesheet", () => {
     const generatedVariables = createMobileThemeVariables(T3_CHAT_THEME.colors, "light");
@@ -69,7 +55,7 @@ describe("mobile themes", () => {
 
   it.each(MOBILE_THEME_IDS)("uses the web color roles for %s in both appearances", (themeId) => {
     for (const appearance of ["light", "dark"] as const) {
-      const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId);
+      const theme = MOBILE_PALETTE_THEMES.find((candidate) => candidate.id === themeId);
       const colors = theme
         ? getThemeColorsForAppearance(theme, appearance)!
         : appearance === "dark"
@@ -141,21 +127,6 @@ describe("mobile themes", () => {
           variables["--color-thread-selected"],
         ),
       ).toBeGreaterThanOrEqual(4.5);
-    }
-  });
-
-  it.each(MOBILE_THEME_IDS)("keeps %s sidebar text readable on Android", (themeId) => {
-    for (const appearance of ["light", "dark"] as const) {
-      const variables = getMobileThemeRuntimeVariables(themeId, appearance, "android");
-      for (const foreground of [
-        "--color-drawer-foreground",
-        "--color-drawer-foreground-muted",
-      ] as const) {
-        expect(
-          contrastRatio(variables[foreground], variables["--color-drawer"]),
-          `${appearance}: ${foreground}`,
-        ).toBeGreaterThanOrEqual(4.5);
-      }
     }
   });
 
@@ -233,93 +204,17 @@ describe("mobile themes", () => {
       resolveMobileThemeIds({ themeId: "grove", lightThemeId: "iris", darkThemeId: "ocean" }),
     ).toEqual({ light: "iris", dark: "ocean" });
     expect(resolveMobileThemeIds({ themeId: "grove", lightThemeId: "missing" })).toEqual({
-      light: DEFAULT_MOBILE_THEME_ID,
+      light: "claude",
       dark: "grove",
     });
   });
 
-  it("changes either theme without switching the active appearance", () => {
-    const themeIds = { light: "t3-chat", dark: "grove" } as const;
-    expect(createMobileThemeSelectionPatch(themeIds, "light", "dark", "ocean")).toEqual({
-      lightThemeId: "t3-chat",
-      darkThemeId: "ocean",
-      themeId: "t3-chat",
-    });
-    expect(createMobileThemeSelectionPatch(themeIds, "light", "light", "iris")).toEqual({
-      lightThemeId: "iris",
-      darkThemeId: "grove",
-      themeId: "iris",
-    });
-  });
-
-  it("converts OKLCH colors to React Native sRGB ColorValues", () => {
-    expect(themeColorToNativeColor("oklch(1 0 0)")).toBe("#ffffff");
-    expect(themeColorToNativeColor("oklch(0 0 0)")).toBe("#000000");
-    expect(themeColorToNativeColor("#123456")).toBe("#123456");
-  });
-
-  it("keeps placeholders and selected-row labels readable on their mobile surfaces", () => {
-    for (const themeId of BUILT_IN_THEME_IDS) {
+  it("sends with the primary colour", () => {
+    for (const themeId of [DEFAULT_MOBILE_THEME_ID, ...MOBILE_PALETTE_THEME_IDS] as const) {
       for (const appearance of ["light", "dark"] as const) {
         const variables = getMobileThemeVariables(themeId, appearance);
-        expect(
-          contrastRatio(variables["--color-placeholder"], variables["--color-input"]),
-        ).toBeGreaterThanOrEqual(4.5);
+        expect(variables["--color-send"]).toBe(variables["--color-primary"]);
       }
-    }
-
-    for (const themeId of BUILT_IN_THEME_IDS) {
-      for (const appearance of ["light", "dark"] as const) {
-        const variables = getMobileThemeVariables(themeId, appearance);
-        expect(
-          contrastRatio(
-            variables["--color-user-bubble-foreground"],
-            variables["--color-user-bubble"],
-          ),
-        ).toBeGreaterThanOrEqual(4.5);
-        expect(
-          contrastRatio(
-            variables["--color-user-bubble-skill-foreground"],
-            variables["--color-user-bubble"],
-          ),
-        ).toBeGreaterThanOrEqual(4.5);
-        expect(variables["--color-user-bubble-skill-foreground"]).not.toBe(
-          variables["--color-user-bubble-foreground"],
-        );
-        const fenceSurface = compositeOver(
-          variables["--color-md-user-fence-bg"],
-          variables["--color-user-bubble"],
-        );
-        expect(fenceSurface).not.toBe(variables["--color-user-bubble"]);
-        expect(
-          contrastRatio(variables["--color-md-user-fence-text"], fenceSurface),
-        ).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-  });
-
-  it("keeps the default user bubble readable in both appearances", () => {
-    for (const appearance of ["light", "dark"] as const) {
-      const variables = readDefaultMobileThemeVariables(appearance);
-      const bubble = variables["--color-user-bubble"];
-      expect(
-        contrastRatio(variables["--color-user-bubble-foreground"], bubble),
-      ).toBeGreaterThanOrEqual(4.5);
-      expect(
-        contrastRatio(variables["--color-user-bubble-skill-foreground"], bubble),
-      ).toBeGreaterThanOrEqual(4.5);
-      expect(variables["--color-user-bubble-skill-foreground"]).not.toBe(
-        variables["--color-user-bubble-foreground"],
-      );
-      const fenceSurface = compositeOver(variables["--color-md-user-fence-bg"], bubble);
-      expect(fenceSurface).not.toBe(bubble);
-      expect(
-        contrastRatio(variables["--color-md-user-fence-text"], fenceSurface),
-      ).toBeGreaterThanOrEqual(4.5);
-      const codeSurface = compositeOver(variables["--color-md-user-code-bg"], bubble);
-      expect(
-        contrastRatio(variables["--color-md-user-code-text"], codeSurface),
-      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

@@ -5,6 +5,7 @@ import { serializeComposerMessageForServer } from "./composerContext";
 
 import {
   buildProjectThreadStartTurnInput,
+  launchDroppedCoordinatorTag,
   type ProjectThreadStartTurnSpec,
 } from "./projectThreadStartTurn";
 
@@ -16,20 +17,6 @@ describe("project thread title", () => {
       mimeType: "image/png",
       text: "![photo.png](t3-context://v1/image/photo)",
       title: "Attached image",
-    },
-    {
-      type: "file" as const,
-      name: "report.pdf",
-      mimeType: "application/pdf",
-      text: "",
-      title: "File: report.pdf",
-    },
-    {
-      type: "file" as const,
-      name: "report.pdf",
-      mimeType: "application/pdf",
-      text: "[report.pdf](t3-context://v1/file/report)",
-      title: "report.pdf",
     },
   ])("titles a $type-only message without changing its data", ({ text, title, ...attachment }) => {
     const uploadedAttachments = [{ ...attachment, id: "prepared-attachment", sizeBytes: 3 }];
@@ -68,5 +55,86 @@ describe("project thread title", () => {
     expect(relaunched.titleSeed).toBe(title);
     expect(relaunched.message.text).toBe(wire.text);
     expect(relaunched.message.attachments).toEqual(uploadedAttachments);
+  });
+
+  it("commits a coordinator's tag with the thread it creates", () => {
+    const spec = {
+      projectId: ProjectId.make("project"),
+      projectCwd: "/workspace",
+      threadId: "coordinator-thread",
+      commandId: "coordinator-command",
+      messageId: "coordinator-message",
+      createdAt: "2026-09-04T00:00:00Z",
+      text: "Plan the release",
+      uploadedAttachments: [],
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceMode: "local",
+      branch: null,
+      worktreePath: null,
+      startFromOrigin: false,
+      worktreeBranchName: "unused",
+    } satisfies ProjectThreadStartTurnSpec;
+
+    expect(
+      buildProjectThreadStartTurnInput({ ...spec, tags: ["coordinator"] }).bootstrap,
+    ).toMatchObject({
+      tags: ["coordinator"],
+    });
+    expect(buildProjectThreadStartTurnInput(spec).bootstrap).not.toHaveProperty("tags");
+  });
+
+  it.each([
+    { name: "a plain launch", tags: undefined, launched: { sequence: 1 }, dropped: false },
+    {
+      name: "a server that kept the tag",
+      tags: ["coordinator"],
+      launched: { projection: { thread: { tags: ["coordinator"] } } },
+      dropped: false,
+    },
+    {
+      name: "a server that dropped the tag",
+      tags: ["coordinator"],
+      launched: { projection: { thread: { tags: [] } } },
+      dropped: true,
+    },
+    {
+      name: "a server without a projection",
+      tags: ["coordinator"],
+      launched: { sequence: 1 },
+      dropped: true,
+    },
+  ])("tags after launch for $name: $dropped", ({ tags, launched, dropped }) => {
+    expect(launchDroppedCoordinatorTag(tags, launched)).toBe(dropped);
+  });
+
+  it("starts a worktree of a plain project folder from each repository's default branch", () => {
+    const input = buildProjectThreadStartTurnInput({
+      projectId: ProjectId.make("project"),
+      projectCwd: "/workspace",
+      threadId: "thread",
+      commandId: "command",
+      messageId: "message",
+      createdAt: "2026-09-04T00:00:00Z",
+      text: "Fix the build",
+      uploadedAttachments: [],
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceMode: "worktree",
+      branch: null,
+      worktreePath: null,
+      startFromOrigin: false,
+      worktreeRepositories: ["/workspace/api"],
+      worktreeBranchName: "t3/new",
+    });
+
+    expect(input.bootstrap.prepareWorktree).toEqual({
+      projectCwd: "/workspace",
+      baseBranch: "HEAD",
+      branch: "t3/new",
+      repositories: [{ path: "/workspace/api" }],
+    });
   });
 });

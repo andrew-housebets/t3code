@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - the fork scheme is read synchronously before Electron is ready.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -16,11 +19,37 @@ export const DESKTOP_HOST = "app";
 const DESKTOP_PRODUCTION_SCHEME = "t3code";
 const DESKTOP_DEVELOPMENT_SCHEME = "t3code-dev";
 
-export function getDesktopScheme(isDevelopment: boolean): string {
-  return isDevelopment ? DESKTOP_DEVELOPMENT_SCHEME : DESKTOP_PRODUCTION_SCHEME;
+let packagedScheme: string | undefined;
+
+// Fork builds serve the renderer from their own scheme so OS deep links reach them, not T3 Code.
+function readPackagedScheme(): string {
+  try {
+    if (!Electron.app.isPackaged) return DESKTOP_PRODUCTION_SCHEME;
+    const manifest: unknown = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(Electron.app.getAppPath(), "package.json"), "utf8"),
+    );
+    const identity =
+      typeof manifest === "object" && manifest !== null && "t3codeDesktopIdentity" in manifest
+        ? manifest.t3codeDesktopIdentity
+        : undefined;
+    return typeof identity === "object" &&
+      identity !== null &&
+      "dataName" in identity &&
+      typeof identity.dataName === "string"
+      ? identity.dataName
+      : DESKTOP_PRODUCTION_SCHEME;
+  } catch {
+    return DESKTOP_PRODUCTION_SCHEME;
+  }
 }
 
-function getDesktopOrigin(isDevelopment: boolean): string {
+export function getDesktopScheme(isDevelopment: boolean): string {
+  if (isDevelopment) return DESKTOP_DEVELOPMENT_SCHEME;
+  packagedScheme ??= readPackagedScheme();
+  return packagedScheme;
+}
+
+export function getDesktopOrigin(isDevelopment: boolean): string {
   return `${getDesktopScheme(isDevelopment)}://${DESKTOP_HOST}`;
 }
 
@@ -111,7 +140,7 @@ function withContentSecurityPolicy(response: Response, policy: string): Response
 function registerDesktopSchemePrivilegesSync(): void {
   Electron.protocol.registerSchemesAsPrivileged([
     {
-      scheme: DESKTOP_PRODUCTION_SCHEME,
+      scheme: getDesktopScheme(false),
       privileges: {
         standard: true,
         secure: true,
@@ -223,18 +252,22 @@ const serveDesktopAsset = Effect.fn("desktop.protocol.serveAsset")(function* (
   if (assetPath !== root && !assetPath.startsWith(root + path.sep)) {
     return new Response(null, { status: 404 });
   }
-  const stat = yield* fileSystem.stat(assetPath).pipe(Effect.orElseSucceed(() => null));
+  // Only app routes fall back to index.html; bundled chunks can skip stat and rely on readFile.
+  const mayFallbackToIndex =
+    path.extname(assetPath) === "" || request.headers.get("accept")?.includes("text/html") === true;
   let filePath = assetPath;
-  if (stat?.type !== "File") {
-    const wantsHtml = request.headers.get("accept")?.includes("text/html") ?? false;
-    if (path.extname(assetPath) !== "" && !wantsHtml) {
-      return new Response(null, { status: 404 });
-    }
-    filePath = path.join(root, "index.html");
+  if (mayFallbackToIndex) {
+    const stat = yield* fileSystem.stat(assetPath).pipe(Effect.orElseSucceed(() => null));
+    if (stat?.type !== "File") filePath = path.join(root, "index.html");
   }
   const contents = yield* fileSystem.readFile(filePath).pipe(Effect.orElseSucceed(() => null));
   if (contents === null) return new Response(null, { status: 404 });
-  return new Response(request.method === "HEAD" ? null : new Uint8Array(contents), {
+  // Slice the exact view instead of copying, without exposing the rest of a pooled Buffer slab.
+  const body =
+    contents.buffer instanceof ArrayBuffer
+      ? new Uint8Array(contents.buffer, contents.byteOffset, contents.byteLength)
+      : new Uint8Array(contents);
+  return new Response(request.method === "HEAD" ? null : body, {
     headers: {
       "content-type": Option.getOrElse(Mime.getType(filePath), () => "application/octet-stream"),
     },
@@ -258,10 +291,9 @@ export const make = Effect.gen(function* () {
           try: () => {
             Electron.protocol.handle(input.scheme, async (request) => {
               if ("assetDirectory" in input) {
-                return withContentSecurityPolicy(
-                  await runPromise(serveDesktopAsset(request, input.assetDirectory)),
-                  contentSecurityPolicy,
-                );
+                const response = await runPromise(serveDesktopAsset(request, input.assetDirectory));
+                response.headers.set("Content-Security-Policy", contentSecurityPolicy);
+                return response;
               }
               return runPromise(
                 proxyRequest(request, input.targetOrigin, contentSecurityPolicy).pipe(
