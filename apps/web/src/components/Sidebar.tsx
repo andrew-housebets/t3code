@@ -3530,7 +3530,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ref={sidebarContentRef}
         className="min-h-full"
         fixedHeader={
-          <SidebarGroup className="z-[1]">
+          // oxlint-disable-next-line shadcn/no-arbitrary-values, shadcn/no-restyle -- The fork's search row sits at the height measured from its reference sidebar.
+          <SidebarGroup className="z-[1] pt-[1.25px] pb-[2.5px]">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
               projectScope={

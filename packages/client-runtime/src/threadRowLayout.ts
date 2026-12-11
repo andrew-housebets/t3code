@@ -79,16 +79,10 @@ type DefaultStoredLayout = Readonly<Record<SidebarRowLine, ReadonlyArray<string>
 const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
   top: ["projectIcon", "projectName", "spacer", "time"],
   middle: ["title"],
-  bottom: [
-    "environment:wide",
-    "spacer",
-    "terminals",
-    "subagents",
-    "pullRequest",
-    "issues",
-    "agents",
-  ],
-  hidden: ["branch:wide"],
+  // This fork ends the line with the orchestrator tree's count and leaves the provider logo to the
+  // tree's rows. Settings > Appearance still places either anywhere.
+  bottom: ["environment:wide", "spacer", "terminals", "pullRequest", "issues", "subagents"],
+  hidden: ["branch:wide", "agents"],
 };
 
 const ITEM_IDS = new Set<string>(SIDEBAR_ROW_ITEMS.map((item) => item.id));

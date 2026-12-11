@@ -1,3 +1,4 @@
+/* oxlint-disable shadcn/no-arbitrary-values -- This fork matches a pixel-measured reference sidebar, so these files use sizes off the design scale on purpose. */
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -129,7 +130,8 @@ import {
   ThreadSearchPullRequestNumber,
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
-import { useThreadShell } from "../../state/entities";
+import { useOrchestratorChildren, useThreadShell } from "../../state/entities";
+import { SidebarOrchestratorTree, SidebarOrchestratorTreeToggle } from "./SidebarOrchestratorTree";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -549,10 +551,10 @@ export function sidebarCardHeightRem(input: {
   reservesWrappedTitle: boolean;
 }): number {
   return (
-    (16 +
+    (12 +
       20 +
-      (input.middleFolds ? 0 : 24) +
-      (input.bottomFolds ? 0 : input.titleLine === "bottom" ? 22 : 18) +
+      (input.middleFolds ? 0 : 19) +
+      (input.bottomFolds ? 0 : input.titleLine === "bottom" ? 23 : 19) +
       (input.reservesWrappedTitle ? 20 : 0)) /
     16
   );
@@ -1193,6 +1195,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isFileDragOver && !props.isActive && !isSelected && "bg-sidebar-row-hover",
     props.sortable?.isDragging &&
       "bg-sidebar bg-linear-to-b from-sidebar-row-active to-sidebar-row-active text-sidebar-foreground opacity-100 shadow-lg",
+    variant === "card" && "rounded-[0.625rem]",
   );
   const sortable = props.sortable;
   const sortableRootProps = sortable
@@ -1262,7 +1265,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <span
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
-        "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
+        "min-w-0 text-start transition-opacity motion-reduce:transition-none",
+        variant === "card" ? "text-[0.8125rem]" : "text-sm",
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
         shouldRecede ? "font-normal" : "font-medium",
         isRegeneratingTitle
@@ -1414,7 +1418,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <EnvironmentMachineIcon
       aria-hidden
       kind={props.environmentMachine}
-      className="size-3.5 shrink-0 text-icon-muted"
+      className={cn("shrink-0 text-icon-muted", variant === "card" ? "size-3" : "size-3.5")}
     />
   );
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
@@ -1424,7 +1428,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       project={props.project}
       fallbackProjects={projectIconFallbacks}
       className={cn(
-        "size-4 shrink-0",
+        "shrink-0",
+        variant === "card" ? "me-[0.5px] size-[0.90625rem]" : "size-4",
         variant === "outline" &&
           variantAction === "unsettle" &&
           `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
@@ -1477,6 +1482,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
   const runningSubagents = thread.runningSubagentCount ?? 0;
+  // Cards draw the threads their agent started as a tree below them; other rows keep the count.
+  const orchestratorChildren = useOrchestratorChildren(
+    variant === "card" && !props.preview ? threadRef : null,
+  );
+  const hasOrchestratorTree = orchestratorChildren.length > 0;
   const subagentsLabel = gt`${plural(
     { count: runningSubagents },
     {
@@ -1484,23 +1494,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       other: part`${n} subagents running`,
     },
   )}`;
-  const subagentsBadge =
-    runningSubagents > 0 ? (
-      <SharedTooltipTrigger
-        render={
-          <span
-            role="img"
-            aria-label={subagentsLabel}
-            className="inline-flex shrink-0 items-center gap-1 text-secondary-label text-xs"
-          />
-        }
-        side="top"
-        label={subagentsLabel}
-      >
-        <BotIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-        {runningSubagents}
-      </SharedTooltipTrigger>
-    ) : null;
+  const subagentsBadge = hasOrchestratorTree ? (
+    <SidebarOrchestratorTreeToggle thread={thread} isActive={props.isActive} />
+  ) : runningSubagents > 0 ? (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          aria-label={subagentsLabel}
+          className="inline-flex shrink-0 items-center gap-1 text-secondary-label text-xs"
+        />
+      }
+      side="top"
+      label={subagentsLabel}
+    >
+      <BotIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+      {runningSubagents}
+    </SharedTooltipTrigger>
+  ) : null;
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
@@ -1529,13 +1540,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         }
       />
     ) : (
-      <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
-        <TopStatusIcon icon={topStatus.icon} className="size-4" />
+      <span
+        className={cn(
+          "inline-flex items-center font-medium",
+          variant === "card" ? "gap-[4.5px]" : "gap-1",
+          topStatus.className,
+        )}
+      >
+        {variant === "card" && (topStatus.icon === "approval" || topStatus.icon === "input") ? (
+          <span aria-hidden className="size-[7px] shrink-0 rounded-full bg-current" />
+        ) : (
+          <TopStatusIcon
+            icon={topStatus.icon}
+            className={variant === "card" ? "size-3.5" : "size-4"}
+          />
+        )}
         {/* Not a live region: a collapsed sidebar is inert, so
             BackgroundThreadAnnouncer and the open thread's
             timeline speak status changes instead. */}
         {topStatus.label}
-        {status === "preparing" || status === "working" ? (
+        {/* A card shows its age beside the machine, so the status stays a bare label. */}
+        {variant === "card" ? null : status === "preparing" || status === "working" ? (
           <span aria-hidden>
             <WorkingDuration
               environmentId={thread.environmentId}
@@ -1575,12 +1600,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : (
           <span
             className={cn(
-              "flex items-center gap-1.5 text-secondary-label text-xs",
+              "flex items-center text-secondary-label",
+              variant === "card" ? "gap-[5.5px] text-[0.65625rem]" : "gap-1.5 text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >
             {environmentIcon}
             <span className="min-w-0 truncate">{props.environmentLabel}</span>
+            {/* A status takes the time's place on the card, so the age moves beside the machine. */}
+            {variant === "card" && statusNode !== null ? (
+              <>
+                <span aria-hidden className="-ms-[0.5px] -me-[1.5px] shrink-0">
+                  ·
+                </span>
+                <span className="shrink-0 tabular-nums">{activityTime}</span>
+              </>
+            ) : null}
           </span>
         );
       case "branch":
@@ -1717,7 +1752,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <div
       className={cn(
         // A kept line holds its height with nothing on it.
-        "mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
+        "flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label",
+        variant === "card" ? "mt-[3px] text-[0.65625rem]" : "mt-0.5 text-xs",
         // Clipped across only: the line can be shorter than the badge's reach below the icon.
         LINE_BADGE_ROOM_CLASS_NAME,
         titleLine === "bottom" &&
@@ -2058,7 +2094,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
-        "list-none py-0.5 [content-visibility:auto]",
+        "list-none py-[0.75px] [content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
@@ -2093,7 +2129,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             unstyled contents would overflow a fixed height onto the next card. */}
         <div
           className={cn(
-            "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+            "relative z-10 ps-(--sidebar-row-content-inset) pe-3 py-1.5",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
@@ -2125,7 +2161,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : (
               <span
                 className={cn(
-                  "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
+                  "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-2xs",
                   // Room for the time or status only when the slot shows one.
                   statusInSlot && "min-w-8",
                   props.sweepAction !== null && "hidden",
@@ -2221,7 +2257,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {middleFolds ? null : (
             <div
               className={cn(
-                "mt-1 flex min-w-0 gap-1.5 overflow-hidden",
+                "-mt-px flex min-w-0 gap-1.5 overflow-hidden",
                 LINE_BADGE_ROOM_CLASS_NAME,
                 titleWraps && titleLine === "middle"
                   ? titleGrows
@@ -2236,6 +2272,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {hasOrchestratorTree ? (
+        <SidebarOrchestratorTree
+          thread={thread}
+          isActive={props.isActive}
+          onOpen={onThreadActivate}
+        />
+      ) : null}
     </li>
   );
 });
