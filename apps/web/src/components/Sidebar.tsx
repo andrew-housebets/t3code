@@ -3965,7 +3965,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 ),
                               )
                             }
-                            onToggle={() => toggleGroup(outline.section, outline.group.id)}
+                            onToggle={() =>
+                              toggleGroup(outline.section, outline.group.id, outline.collapsed)
+                            }
                             onSettle={() => {
                               if (!checkThreadOperations(outline.members, true)) return;
                               if (outline.section === "settled") {

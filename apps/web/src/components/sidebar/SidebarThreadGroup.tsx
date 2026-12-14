@@ -12,9 +12,7 @@ import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import * as Schema from "effect/Schema";
 import { useLayoutEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
 import {
   pickSnoozePreset,
   resolveSnoozePresets,
@@ -55,6 +53,7 @@ import {
   type SidebarProviderEntry,
 } from "./SidebarThreadRow";
 import { useChildStatusLook } from "./SidebarOrchestratorTree";
+import { useOrchestratorTreeStore } from "./orchestratorTreeStore";
 import { Button } from "../ui/button";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
@@ -104,10 +103,14 @@ function collapseKey(section: SidebarSection, groupId: string) {
   return section === "pinned" || section === "active" ? groupId : `group:${section}:${groupId}`;
 }
 
-// One outline for each group in each section. `collapsed` holds collapse keys.
+// A group card opens and closes like an orchestrator's tree, and shares its store of choices.
+const groupTreeKey = (section: SidebarSection, groupId: string) =>
+  `group:${collapseKey(section, groupId)}`;
+
+// One outline for each group in each section. `expandedByKey` holds the user's open/close choices.
 function sidebarOutlines(
   sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>,
-  collapsed: ReadonlySet<string>,
+  expandedByKey: Readonly<Record<string, boolean>>,
   activeKey: string | null,
   projects: ReadonlyMap<string, string>,
   settledThreads: readonly Thread[],
@@ -140,6 +143,16 @@ function sidebarOutlines(
       );
       const orchestrator = members[orchestratorIndex]!;
       const orchestratorKey = keys[orchestratorIndex]!;
+      const active = activeKey !== null && keys.includes(activeKey);
+      // As with an orchestrator's tree: the user's choice, else open while the group holds the
+      // open thread or a member waits on the user.
+      const expanded =
+        expandedByKey[groupTreeKey(section, groupId)] ??
+        (active ||
+          members.some((t) => {
+            const status = resolveThreadListRowStatus(t);
+            return status === "approval" || status === "input";
+          }));
       const outline = {
         id,
         orchestrator,
@@ -151,8 +164,8 @@ function sidebarOutlines(
         members,
         partial:
           section === "settled" && (settledGroups.get(groupId)?.length ?? 0) > members.length,
-        active: activeKey !== null && keys.includes(activeKey),
-        collapsed: collapsed.has(collapseKey(section, groupId)),
+        active,
+        collapsed: !expanded,
         differences: groupDifferences(members, projectKey),
         sharedWakeAt:
           section === "snoozed" && members.every((t) => t.snoozedUntil === members[0]!.snoozedUntil)
@@ -164,11 +177,6 @@ function sidebarOutlines(
   }
   return result;
 }
-
-const COLLAPSED_GROUPS_KEY = "t3code:sidebar:collapsed-groups";
-const CollapsedGroupIds = Schema.Array(Schema.String);
-const MAX_COLLAPSED_GROUPS = 200;
-const NO_COLLAPSED_GROUPS: ReadonlyArray<string> = [];
 
 /**
  * The sidebar's group outlines and the collapse state they depend on. This is a hook so that
@@ -186,24 +194,10 @@ export function useSidebarOutlines(input: {
   readonly settledThreads: readonly Thread[];
 }) {
   const { routeKey, threadKeys } = input;
-  const [stored, setStored] = useLocalStorage(
-    COLLAPSED_GROUPS_KEY,
-    NO_COLLAPSED_GROUPS,
-    CollapsedGroupIds,
-  );
-  const collapsed = new Set(stored);
-  const toggleGroup = (section: SidebarSection, groupId: string) => {
-    const key = collapseKey(section, groupId);
-    // The list can hide a group's threads, so ids it does not show stay saved. The cap bounds storage.
-    setStored((ids) =>
-      ids.includes(key)
-        ? ids.filter((id) => id !== key)
-        : [...ids, key].slice(-MAX_COLLAPSED_GROUPS),
-    );
-  };
+  const expandedByKey = useOrchestratorTreeStore((state) => state.expandedByThreadKey);
   const outlines = sidebarOutlines(
     input.sections,
-    collapsed,
+    expandedByKey,
     routeKey,
     input.projects,
     input.settledThreads,
@@ -217,12 +211,13 @@ export function useSidebarOutlines(input: {
     groupOutlinesByGroup: new Map(
       [...outlines.values()].map((outline) => [outline.group.id, outline]),
     ),
-    toggleGroup,
-    orderedThreadKeys:
-      collapsed.size === 0
-        ? threadKeys
-        : // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
-          threadKeys.filter((key) => key === routeKey || !outlines.get(key)?.collapsed),
+    /** Flips the group's rows from what is shown now, and remembers that as the user's choice. */
+    toggleGroup: (section: SidebarSection, groupId: string, collapsed: boolean) =>
+      useOrchestratorTreeStore.getState().setExpanded(groupTreeKey(section, groupId), collapsed),
+    // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
+    orderedThreadKeys: threadKeys.filter(
+      (key) => key === routeKey || !outlines.get(key)?.collapsed,
+    ),
   };
 }
 

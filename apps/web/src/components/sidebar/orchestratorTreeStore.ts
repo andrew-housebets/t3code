@@ -2,7 +2,10 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 interface OrchestratorTreeState {
-  /** A choice the user made for a thread's tree; absent means the tree follows its default. */
+  /**
+   * A choice the user made for a thread's tree, or for a thread group's rows under a `group:` key;
+   * absent means it follows its default.
+   */
   readonly expandedByThreadKey: Record<string, boolean>;
   readonly setExpanded: (threadKey: string, expanded: boolean) => void;
 }
