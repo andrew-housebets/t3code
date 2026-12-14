@@ -7,7 +7,7 @@ import {
   resolveThreadListRowStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -29,12 +29,15 @@ import { useGT } from "gt-react";
 
 import { cn } from "~/lib/utils";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
-import { useEnvironmentIdentities } from "~/state/environments";
+import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { useOrchestratorChildren, useThreadShell, type OrchestratorChild } from "~/state/entities";
 import { environmentPresentations } from "~/state/presentation";
 import { deriveProviderEntriesByEnvironment } from "~/providerInstances";
 import type { SidebarThreadSummary } from "~/types";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { RelativeTimeLabel } from "./SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useOrchestratorTreeExpanded, useOrchestratorTreeStore } from "./orchestratorTreeStore";
 
@@ -64,7 +67,7 @@ interface ChildStatusLook {
   readonly label: string;
 }
 
-function useChildStatusLook(thread: SidebarThreadSummary): ChildStatusLook {
+export function useChildStatusLook(thread: SidebarThreadSummary): ChildStatusLook {
   const gt = useGT();
   const status: ThreadListStatus = resolveThreadListRowStatus(thread);
   switch (status) {
@@ -191,6 +194,8 @@ function TreeRails(props: {
   continues: ReadonlyArray<boolean>;
   /** The first row's rail starts at the row; later rails also cross the gap above them. */
   first: boolean;
+  /** Where the branch meets the row, in rem from the row's top. Unset, it meets the middle. */
+  branchRem?: number;
 }) {
   return (
     <span
@@ -200,6 +205,11 @@ function TreeRails(props: {
       {props.continues.map((continues, level) => {
         const own = level === props.depth;
         if (!own && !continues) return null;
+        // The rail span starts 0.125rem above the row unless it is the first row's own rail.
+        const branchTop =
+          props.branchRem === undefined
+            ? undefined
+            : `${props.branchRem + (props.first && own ? 0 : 0.125)}rem`;
         return (
           <span
             // oxlint-disable-next-line react/no-array-index-key -- One rail per nesting level; the level is its identity.
@@ -214,11 +224,18 @@ function TreeRails(props: {
             <span
               className={cn(
                 "absolute start-0 top-0 w-px bg-current",
-                continues ? "bottom-0" : "bottom-1/2",
+                continues ? "bottom-0" : branchTop === undefined && "bottom-1/2",
               )}
+              style={continues || branchTop === undefined ? undefined : { height: branchTop }}
             />
             {own ? (
-              <span className="absolute start-px end-0 top-1/2 h-px -translate-y-1/2 bg-current" />
+              <span
+                className={cn(
+                  "absolute start-px end-0 h-px -translate-y-1/2 bg-current",
+                  branchTop === undefined && "top-1/2",
+                )}
+                style={branchTop === undefined ? undefined : { top: branchTop }}
+              />
             ) : null}
           </span>
         );
@@ -233,7 +250,7 @@ const OrchestratorChildRow = memo(function OrchestratorChildRow(props: {
   continues: ReadonlyArray<boolean>;
   isRouteThread: boolean;
   first: boolean;
-  environmentLabel: string | null;
+  machine: { readonly label: string; readonly kind: EnvironmentMachineKind } | null;
   onOpen: (threadRef: ScopedThreadRef) => void;
 }) {
   const { child } = props;
@@ -264,7 +281,7 @@ function OrchestratorChildRowBody(props: {
   continues: ReadonlyArray<boolean>;
   isRouteThread: boolean;
   first: boolean;
-  environmentLabel: string | null;
+  machine: { readonly label: string; readonly kind: EnvironmentMachineKind } | null;
   providerEntry: {
     readonly driverKind: Parameters<typeof ProviderInstanceIcon>[0]["driverKind"];
     readonly displayName: string;
@@ -288,7 +305,13 @@ function OrchestratorChildRowBody(props: {
       className="relative list-none"
       style={{ paddingInlineStart: `${ROW_START_REM + child.depth * RAIL_STEP_REM}rem` }}
     >
-      <TreeRails depth={child.depth} continues={props.continues} first={props.first} />
+      {/* The branch meets the middle of the title line: py-1 above a 1.25rem line. */}
+      <TreeRails
+        depth={child.depth}
+        continues={props.continues}
+        first={props.first}
+        branchRem={0.875}
+      />
       <button
         type="button"
         data-sidebar-row={scopedThreadKey(threadRef)}
@@ -297,7 +320,7 @@ function OrchestratorChildRowBody(props: {
         aria-current={props.isRouteThread ? "page" : undefined}
         onClick={handleClick}
         className={cn(
-          "group/orchestrator-child flex h-[1.4375rem] w-full min-w-0 cursor-pointer items-center gap-[7px] rounded-md ps-2 pe-[7px] text-left text-xs outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "group/orchestrator-child flex w-full min-w-0 cursor-pointer flex-col rounded-md py-1 ps-2 pe-[7px] text-left text-xs outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           props.isRouteThread
             ? "bg-sidebar-row-active text-sidebar-foreground"
             : needsUser
@@ -307,41 +330,54 @@ function OrchestratorChildRowBody(props: {
                 : "text-sidebar-foreground/90 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
         )}
       >
-        {props.providerEntry ? (
-          <span aria-hidden className="pointer-events-none inline-flex shrink-0 items-center">
-            <ProviderInstanceIcon
-              driverKind={props.providerEntry.driverKind}
-              displayName={props.providerEntry.displayName}
-              accentColor={props.providerEntry.accentColor}
-              acpRegistryAgentId={props.providerEntry.acpRegistryAgentId}
-              acpRegistryIconUrl={props.providerEntry.acpRegistryIconUrl}
-              showBadge={false}
-              size="compact"
-              iconClassName={needsUser || props.isRouteThread ? "opacity-100" : "opacity-70"}
-            />
-          </span>
-        ) : null}
-        <span dir="auto" className="min-w-0 flex-1 truncate">
-          {thread.title}
+        <span dir="auto" className="flex h-5 min-w-0 items-center">
+          <span className="min-w-0 truncate">{thread.title}</span>
         </span>
-        {props.environmentLabel !== null ? (
-          <span className="max-w-24 shrink-0 truncate text-secondary-label text-[0.65625rem]">
-            {props.environmentLabel}
-          </span>
-        ) : null}
-        <span
-          role="img"
-          aria-label={look.label}
-          className={cn(
-            "inline-flex shrink-0 items-center text-[0.65625rem] font-semibold",
-            look.text !== null && "mx-px",
-            look.className,
-          )}
-        >
-          {look.text}
-          {look.text === null ? (
-            <StatusIcon aria-hidden className="size-[0.9375rem] shrink-0" />
+        {/* As on group rows: provider, machine and age under the title, the status at the end. */}
+        <span className="mt-px flex h-4 min-w-0 items-center gap-[5.5px] text-[0.65625rem] text-secondary-label">
+          {props.providerEntry ? (
+            <span aria-hidden className="pointer-events-none inline-flex shrink-0 items-center">
+              <ProviderInstanceIcon
+                driverKind={props.providerEntry.driverKind}
+                displayName={props.providerEntry.displayName}
+                accentColor={props.providerEntry.accentColor}
+                acpRegistryAgentId={props.providerEntry.acpRegistryAgentId}
+                acpRegistryIconUrl={props.providerEntry.acpRegistryIconUrl}
+                showBadge={false}
+                size="compact"
+                iconClassName={needsUser || props.isRouteThread ? "opacity-100" : "opacity-70"}
+              />
+            </span>
           ) : null}
+          {props.machine ? (
+            <>
+              <EnvironmentMachineIcon
+                kind={props.machine.kind}
+                className="size-3 shrink-0 text-icon-muted"
+              />
+              <span className="min-w-0 truncate">{props.machine.label}</span>
+              <span aria-hidden className="-ms-[0.5px] -me-[1.5px] shrink-0">
+                ·
+              </span>
+            </>
+          ) : null}
+          <span className="shrink-0 tabular-nums">
+            <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+          </span>
+          <span
+            role="img"
+            aria-label={look.label}
+            className={cn(
+              "ms-auto inline-flex shrink-0 items-center text-[0.65625rem] font-semibold",
+              look.text !== null && "mx-px",
+              look.className,
+            )}
+          >
+            {look.text}
+            {look.text === null ? (
+              <StatusIcon aria-hidden className="size-[0.9375rem] shrink-0" />
+            ) : null}
+          </span>
         </span>
       </button>
     </li>
@@ -388,7 +424,12 @@ function OrchestratorTreeRows(props: {
   const routeRef = useThreadRouteRef();
   const routeKey = routeRef === null ? null : scopedThreadKey(routeRef);
   const identities = useEnvironmentIdentities();
-  const showsEnvironment = identities.length > 1;
+  const machines = useEnvironmentMachines();
+  // Every row names its machine, as cards and group rows do.
+  const machineOf = (environmentId: OrchestratorChild["environmentId"]) => {
+    const label = identities.find((identity) => identity.environmentId === environmentId)?.label;
+    return label ? { label, kind: machines.get(environmentId) ?? ("server" as const) } : null;
+  };
   // A settled thread folds away with its settled subtree; one still holding live work stays.
   const folded = rows.map((row, index) => {
     if (!row.settled) return false;
@@ -416,12 +457,7 @@ function OrchestratorTreeRows(props: {
             continues={railContinuations(shown, index, hasFooter)}
             isRouteThread={routeKey === childKey}
             first={index === 0}
-            environmentLabel={
-              showsEnvironment
-                ? (identities.find((identity) => identity.environmentId === child.environmentId)
-                    ?.label ?? null)
-                : null
-            }
+            machine={machineOf(child.environmentId)}
             onOpen={props.onOpen}
           />
         );

@@ -198,7 +198,7 @@ function PendingSyncLabel() {
 
 // Subscribes to the minute tick itself, so only the label re-renders each
 // minute. The minute is passed as the clock so it is the formatter's input.
-function RelativeTimeLabel(props: { timestamp: string | null }) {
+export function RelativeTimeLabel(props: { timestamp: string | null }) {
   const nowMinute = useNowMinute();
   const m = useMessages();
   return props.timestamp === null
@@ -254,7 +254,7 @@ const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
 const DIMMED_PROJECT_ICON_CLASS_NAME =
   "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
 
-function SidebarProviderStack(props: {
+export function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
 }) {
@@ -1418,7 +1418,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <EnvironmentMachineIcon
       aria-hidden
       kind={props.environmentMachine}
-      className={cn("shrink-0 text-icon-muted", variant === "card" ? "size-3" : "size-3.5")}
+      className={cn(
+        "shrink-0 text-icon-muted",
+        variant === "card" || variant === "outline" ? "size-3" : "size-3.5",
+      )}
     />
   );
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
@@ -1601,14 +1604,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           <span
             className={cn(
               "flex items-center text-secondary-label",
-              variant === "card" ? "gap-[5.5px] text-[0.65625rem]" : "gap-1.5 text-xs",
+              variant === "card" || variant === "outline"
+                ? "gap-[5.5px] text-[0.65625rem]"
+                : "gap-1.5 text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >
             {environmentIcon}
             <span className="min-w-0 truncate">{props.environmentLabel}</span>
-            {/* A status takes the time's place on the card, so the age moves beside the machine. */}
-            {variant === "card" && statusNode !== null ? (
+            {/* Cards and group rows show the age beside the machine, as the orchestrator card does,
+                and keep the top corner for a status. */}
+            {variant === "outline" || variant === "card" ? (
               <>
                 <span aria-hidden className="-ms-[0.5px] -me-[1.5px] shrink-0">
                   ·
@@ -1642,6 +1648,32 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "issues":
         return issueBadge;
       case "agents":
+        // Outline rows put the provider before the machine, under the title.
+        if (variant === "outline")
+          return (
+            <span
+              aria-hidden
+              className={cn(
+                "pointer-events-none inline-flex items-center gap-1",
+                props.showsModelName ? "min-w-0" : "shrink-0",
+              )}
+            >
+              {providerIcon}
+              {props.showsModelName ? <span className="truncate">{modelLabel}</span> : null}
+            </span>
+          );
+        return (
+          <span
+            aria-hidden
+            className={cn(
+              "pointer-events-none inline-flex items-center gap-1",
+              props.showsModelName ? "min-w-0" : "shrink-0",
+            )}
+          >
+            {providerIcon}
+            {props.showsModelName ? <span className="truncate">{modelLabel}</span> : null}
+          </span>
+        );
         return (
           <span
             aria-hidden
@@ -1753,7 +1785,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         // A kept line holds its height with nothing on it.
         "flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label",
-        variant === "card" ? "mt-[3px] text-[0.65625rem]" : "mt-0.5 text-xs",
+        variant === "card" || variant === "outline"
+          ? "mt-[3px] text-[0.65625rem]"
+          : "mt-0.5 text-xs",
         // Clipped across only: the line can be shorter than the badge's reach below the icon.
         LINE_BADGE_ROOM_CLASS_NAME,
         titleLine === "bottom" &&
@@ -1762,6 +1796,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     >
       {renderLine("bottom", tokensFor("bottom"))}
+      {/* An outline row's status ends its machine line, so the title keeps the line above. */}
+      {variant === "outline" && topStatus ? (
+        <span
+          className={cn(
+            "ms-auto inline-flex shrink-0 items-center font-medium",
+            topStatus.className,
+          )}
+        >
+          <TopStatusIcon icon={topStatus.icon} className="size-3.5" />
+        </span>
+      ) : null}
     </div>
   );
   const titleLineItems = renderLine("middle", tokensFor("middle"));
@@ -1966,9 +2011,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         </>
                       }
                     />
-                  ) : inFolder && topStatus ? (
-                    // Folder rows have no status line, so the status takes the time slot.
-                    // Outline rows keep the room for the title and show the icon alone.
+                  ) : inFolder && !outline && topStatus ? (
+                    // Folder rows have no status line, so the status takes the time slot. Outline
+                    // rows show it on their machine line, leaving the title line its room.
                     <span
                       className={cn(
                         "inline-flex items-center gap-1 text-xs font-medium",
@@ -1976,7 +2021,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                      {outline ? null : topStatus.label}
+                      {topStatus.label}
                     </span>
                   ) : outline ? null : (
                     <span className="text-xs">
@@ -2184,7 +2229,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 >
                   {statusInSlot && statusNode !== null ? (
                     statusNode
-                  ) : timeInStatusSlot ? (
+                  ) : timeInStatusSlot && props.environmentLabel === null ? (
+                    // With no machine to sit beside, the age keeps the corner.
                     <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
                   ) : null}
                 </span>

@@ -49,7 +49,7 @@ import {
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@t3tools/client-runtime/state/thread-list";
 import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
-import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
+import { threadGroups, withMachineBelow } from "@t3tools/client-runtime/state/thread-groups";
 import {
   filterSearchableThreads,
   groupProjectIdsByEnvironment,
@@ -1430,6 +1430,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const pinnedThreadsByGroup = threadGroups(
     threads.filter((thread) => thread.archivedAt === null && thread.pinnedAt != null),
   );
+  const groupCard = (
+    outline: Parameters<typeof SidebarThreadGroup>[0]["outline"],
+  ): Parameters<typeof SidebarThreadGroup>[0]["card"] => {
+    const { orchestrator } = outline;
+    const key = `${orchestrator.environmentId}:${orchestrator.projectId}` as const;
+    const icon = projectByKey.get(key) ?? null;
+    const name = projectDisplayNameByKey.get(key) ?? icon?.title ?? null;
+    const machineLabel = environmentLabelById.get(orchestrator.environmentId) ?? null;
+    return {
+      orchestrator,
+      providerEntries:
+        providerEntriesByEnvironment.get(orchestrator.environmentId) ?? EMPTY_PROVIDER_ENTRIES,
+      // A group across projects names none: each row shows its own project icon.
+      project:
+        name && !outline.differences.project
+          ? { icon, iconFallbacks: projectIconFallbacksByKey.get(key), name }
+          : null,
+      machine: machineLabel
+        ? {
+            label: machineLabel,
+            kind: environmentMachineById.get(orchestrator.environmentId) ?? "server",
+          }
+        : null,
+    };
+  };
   const groupPinTargets = (outline: Parameters<typeof SidebarThreadGroup>[0]["outline"]) =>
     outline.section === "pinned"
       ? (pinnedThreadsByGroup.get(outline.group.id) ?? EMPTY_THREADS)
@@ -2254,8 +2279,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             key,
             section,
             group,
-            // A collapsed group keeps the open thread's row, so the user can see where they are.
-            ...(outline.collapsed && key !== routeRowThreadKey ? { hidden: true } : {}),
+            // The heading card stands for the orchestrator, so its row is never listed. A collapsed
+            // group keeps the open thread's row, so the user can see where they are.
+            ...(key === outline.orchestratorKey || (outline.collapsed && key !== routeRowThreadKey)
+              ? { hidden: true }
+              : {}),
           },
         ];
       });
@@ -3778,7 +3806,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           variant={rowVariant}
                           showsModelName={outline?.differences.model}
                           lastInGroup={
-                            outline?.collapsed === true || outline?.members.at(-1) === thread
+                            outline?.collapsed === true || outline?.children.at(-1) === thread
                           }
                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
                           dragInGroup={
@@ -3788,7 +3816,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           activeGroup={outline?.active}
-                          layout={outline?.differences.layout ?? rowLayout}
+                          layout={
+                            outline ? withMachineBelow(outline.differences).layout : rowLayout
+                          }
                           section={section}
                           navigationParent={
                             outline?.id ??
@@ -3925,6 +3955,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               for (const member of outline.members)
                                 attemptUnsnooze(scopeThreadRef(member.environmentId, member.id));
                             }}
+                            card={groupCard(outline)}
+                            onOpen={(event) =>
+                              handleThreadClickStable(
+                                event,
+                                scopeThreadRef(
+                                  outline.orchestrator.environmentId,
+                                  outline.orchestrator.id,
+                                ),
+                              )
+                            }
                             onToggle={() => toggleGroup(outline.section, outline.group.id)}
                             onSettle={() => {
                               if (!checkThreadOperations(outline.members, true)) return;
