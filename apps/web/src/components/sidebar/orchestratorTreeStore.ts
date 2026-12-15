@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 interface OrchestratorTreeState {
   /**
    * A choice the user made for a thread's tree, or for a thread group's rows under a `group:` key;
-   * absent means it follows its default.
+   * absent means closed. Nothing but the user's own toggle opens a tree.
    */
   readonly expandedByThreadKey: Record<string, boolean>;
   readonly setExpanded: (threadKey: string, expanded: boolean) => void;
@@ -27,7 +27,7 @@ export const useOrchestratorTreeStore = create<OrchestratorTreeState>()(
   ),
 );
 
-/** Whether a thread's tree is open: the user's choice, else `fallback`. */
-export function useOrchestratorTreeExpanded(threadKey: string, fallback: boolean): boolean {
-  return useOrchestratorTreeStore((state) => state.expandedByThreadKey[threadKey]) ?? fallback;
+/** Whether a thread's tree is open: only when the user opened it. */
+export function useOrchestratorTreeExpanded(threadKey: string): boolean {
+  return useOrchestratorTreeStore((state) => state.expandedByThreadKey[threadKey]) ?? false;
 }

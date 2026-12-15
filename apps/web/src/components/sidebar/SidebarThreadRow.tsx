@@ -130,7 +130,12 @@ import {
   ThreadSearchPullRequestNumber,
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
-import { useOrchestratorChildren, useThreadShell } from "../../state/entities";
+import {
+  useOrchestratorChildren,
+  useOrchestratorTreeSummary,
+  useThreadShell,
+} from "../../state/entities";
+import { CardProjectItem } from "./SidebarTreeProjects";
 import { SidebarOrchestratorTree, SidebarOrchestratorTreeToggle } from "./SidebarOrchestratorTree";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
@@ -807,6 +812,37 @@ function withoutStraySpacers(tokens: ReadonlyArray<SidebarRowToken>) {
   );
 }
 
+/**
+ * What the user has seen of a thread, as its sidebar row shows it: whether it finished since the
+ * last visit, woke from a snooze, and whether its row steps back. Group cards share it for their
+ * orchestrator, so a card reads as unread exactly when the orchestrator's own row would.
+ */
+export function useThreadRowReadState(
+  thread: SidebarThreadSummary,
+  input: { readonly isActive: boolean; readonly wokeAt: string | null },
+) {
+  const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+  const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
+  const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
+  const isSelected = useThreadSelectionStore((state) => state.selectedThreadKeys.has(threadKey));
+  const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
+  const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
+  const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
+  const wokeAtDate = input.wokeAt === null ? null : parseTimestampDate(input.wokeAt);
+  const isWoke =
+    wokeAtDate !== null &&
+    (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
+    thread.settledOverride !== "settled";
+  const shouldRecede = shouldRecedeThreadListRow({
+    status,
+    isUnread,
+    isWoke,
+    isActive: input.isActive,
+    isSelected,
+  });
+  return { lastVisitedAt, isSelected, isUnread, status, isWoke, shouldRecede };
+}
+
 const NO_INTENT_PREFETCH = {
   onPointerEnter: undefined,
   onPointerLeave: undefined,
@@ -866,9 +902,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     };
   };
   const isRegeneratingTitle = thread.titleRegeneration != null;
-  const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
-  const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
-  const isSelected = useThreadSelectionStore((state) => state.selectedThreadKeys.has(threadKey));
+  const { isSelected, isUnread, status, isWoke, shouldRecede } = useThreadRowReadState(thread, {
+    isActive: props.isActive,
+    wokeAt: props.wokeAt,
+  });
   const openPrLink = useOpenPrLink();
   const runningTerminalIds = useThreadRunningTerminalIds({
     environmentId: thread.environmentId,
@@ -917,21 +954,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
-  const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
-  const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
-  const isWoke =
-    wokeAtDate !== null &&
-    (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
-    thread.settledOverride !== "settled";
-  const shouldRecede = shouldRecedeThreadListRow({
-    status,
-    isUnread,
-    isWoke,
-    isActive: props.isActive,
-    isSelected,
-  });
   const runStatus =
     status === "preparing" || status === "working"
       ? {
@@ -1424,9 +1446,30 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     />
   );
+  // A card whose agent started threads in other projects, or whose own project is not loaded
+  // here, names its projects through the shared resolver; every other row reads its props.
+  const treeSummary = useOrchestratorTreeSummary(
+    variant === "card" && !props.preview ? threadRef : null,
+  );
+  const resolvesProjects =
+    variant === "card" &&
+    !props.preview &&
+    (props.project === null ||
+      treeSummary.projects.some(
+        (project) =>
+          project.environmentId !== thread.environmentId || project.projectId !== thread.projectId,
+      ));
+  const ownProjectRef = { environmentId: thread.environmentId, projectId: thread.projectId };
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFavicon = props.project ? (
+  const projectFavicon = resolvesProjects ? (
+    <CardProjectItem
+      part="icon"
+      own={ownProjectRef}
+      childProjects={treeSummary.projects}
+      className="me-[0.5px] size-[0.90625rem] shrink-0"
+    />
+  ) : props.project ? (
     <ProjectFavicon
       project={props.project}
       fallbackProjects={projectIconFallbacks}
@@ -1498,7 +1541,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     },
   )}`;
   const subagentsBadge = hasOrchestratorTree ? (
-    <SidebarOrchestratorTreeToggle thread={thread} isActive={props.isActive} />
+    <SidebarOrchestratorTreeToggle thread={thread} />
   ) : runningSubagents > 0 ? (
     <SharedTooltipTrigger
       render={
@@ -1586,6 +1629,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "projectIcon":
         return projectFavicon;
       case "projectName":
+        if (resolvesProjects)
+          return (
+            <CardProjectItem
+              part="name"
+              own={ownProjectRef}
+              childProjects={treeSummary.projects}
+              className={cn(
+                "font-normal text-secondary-label text-xs",
+                sidebarRowItemFlexClassName(token, titleStretches),
+              )}
+            />
+          );
         return props.projectDisplayName ? (
           <span
             className={cn(
@@ -2319,11 +2374,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         </div>
       </ThreadHoverCardTrigger>
       {hasOrchestratorTree ? (
-        <SidebarOrchestratorTree
-          thread={thread}
-          isActive={props.isActive}
-          onOpen={onThreadActivate}
-        />
+        <SidebarOrchestratorTree thread={thread} onOpen={onThreadActivate} />
       ) : null}
     </li>
   );

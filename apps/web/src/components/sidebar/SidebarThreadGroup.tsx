@@ -6,9 +6,12 @@ import {
   threadGroups,
   type GroupDifferences,
 } from "@t3tools/client-runtime/state/thread-groups";
-import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
+import {
+  resolveThreadListRowStatus,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -23,12 +26,12 @@ import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import type { EnvironmentMachineKind, ScopedProjectRef, ThreadGroup } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import {
+  AlarmClockIcon,
   AlarmClockOffIcon,
   ClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CircleCheckIcon,
-  CircleDashedIcon,
   GitForkIcon,
   EllipsisIcon,
   PencilIcon,
@@ -50,13 +53,26 @@ import {
   SIDEBAR_SORTABLE_DRAG_ENABLED,
   RelativeTimeLabel,
   SidebarProviderStack,
+  useThreadRowReadState,
   type SidebarProviderEntry,
 } from "./SidebarThreadRow";
-import { useChildStatusLook } from "./SidebarOrchestratorTree";
+import {
+  TREE_TOGGLE_HOLDS_OPEN_CLASS_NAME,
+  TreeToggleSignal,
+  useChildStatusLook,
+  useTreeToggleNote,
+} from "./SidebarOrchestratorTree";
+import {
+  TreeProjectIcon,
+  TreeProjectIcons,
+  TreeProjectNames,
+  TreeProjectsTooltip,
+  useTreeProjects,
+} from "./SidebarTreeProjects";
 import { useOrchestratorTreeStore } from "./orchestratorTreeStore";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import {
   Menu,
   MenuItem,
@@ -144,15 +160,9 @@ function sidebarOutlines(
       const orchestrator = members[orchestratorIndex]!;
       const orchestratorKey = keys[orchestratorIndex]!;
       const active = activeKey !== null && keys.includes(activeKey);
-      // As with an orchestrator's tree: the user's choice, else open while the group holds the
-      // open thread or a member waits on the user.
-      const expanded =
-        expandedByKey[groupTreeKey(section, groupId)] ??
-        (active ||
-          members.some((t) => {
-            const status = resolveThreadListRowStatus(t);
-            return status === "approval" || status === "input";
-          }));
+      // As with an orchestrator's tree, only the user opens a group: holding the open thread or a
+      // member that waits on the user shows on the closed card instead.
+      const expanded = expandedByKey[groupTreeKey(section, groupId)] ?? false;
       const outline = {
         id,
         orchestrator,
@@ -214,10 +224,15 @@ export function useSidebarOutlines(input: {
     /** Flips the group's rows from what is shown now, and remembers that as the user's choice. */
     toggleGroup: (section: SidebarSection, groupId: string, collapsed: boolean) =>
       useOrchestratorTreeStore.getState().setExpanded(groupTreeKey(section, groupId), collapsed),
-    // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
+    /**
+     * The listed rows, plus the open thread when a closed group hides it, so traversal and
+     * settling find the thread after it. Not for jumps or selection, which count rows shown.
+     */
     orderedThreadKeys: threadKeys.filter(
       (key) => key === routeKey || !outlines.get(key)?.collapsed,
     ),
+    /** The rows shown, in order: what jump numbers and shift-click ranges count. */
+    listedThreadKeys: threadKeys.filter((key) => !outlines.get(key)?.collapsed),
   };
 }
 
@@ -244,15 +259,18 @@ export function SidebarThreadGroup(props: {
   /** Read when the menu opens: the projects and machines a new thread in the group can start in. */
   newThreadDestinations: () => readonly ThreadGroupDestination[];
   onNewThread: (projectRef: ScopedProjectRef) => void;
-  /** What the heading card shows: the group's orchestrator, its project and its machine. */
+  /** Scrolls the card into view when it stands for the open thread, whose row it hides. */
+  revealRef?: ((row: HTMLElement, threadKey: string) => (() => void) | undefined) | undefined;
+  /** The open thread `revealRef` reveals the card for. */
+  revealThreadKey?: string | null;
+  /** What the heading card shows: the group's orchestrator, its projects and its machine. */
   card: {
     readonly orchestrator: Thread;
-    /** Null when the members span projects: their rows then show their own project icons. */
-    readonly project: {
-      readonly icon: ProjectFaviconProject | null;
-      readonly iconFallbacks: ReadonlyArray<ProjectFaviconProject> | undefined;
-      readonly name: string;
-    } | null;
+    /** The orchestrator's project, then each other member's: the card names every one. */
+    readonly projects: {
+      readonly own: ScopedProjectRef;
+      readonly children: ReadonlyArray<ScopedProjectRef>;
+    };
     readonly machine: { readonly label: string; readonly kind: EnvironmentMachineKind } | null;
     /** The orchestrator's environment's providers, for the icon before its machine. */
     readonly providerEntries: ReadonlyMap<string, SidebarProviderEntry>;
@@ -279,10 +297,22 @@ export function SidebarThreadGroup(props: {
   const sharedWake = props.outline.sharedWakeAt
     ? snoozeWakeLabel(props.outline.sharedWakeAt, { now: props.snoozeNow }, m)
     : null;
-  const working = props.outline.children.some((member) => {
-    const status = resolveThreadListRowStatus(member);
-    return status === "preparing" || status === "working";
+  const childStatuses = props.outline.children.map((member) => resolveThreadListRowStatus(member));
+  const working = childStatuses.some((status) => status === "preparing" || status === "working");
+  const attention = childStatuses.includes("approval")
+    ? "approval"
+    : childStatuses.includes("input")
+      ? "input"
+      : null;
+  // Opening a member of a closed group leaves it closed; the toggle shows the thread is in it.
+  const holdsOpenThread = collapsed && props.outline.active && !props.outline.orchestratorActive;
+  // The card reads as its orchestrator's row would: opening the card visits the orchestrator, so
+  // a finished run stays bright only until then. Members do not count; the toggle signals them.
+  const read = useThreadRowReadState(props.card.orchestrator, {
+    isActive: props.outline.orchestratorActive,
+    wokeAt: threadWokeAt(props.card.orchestrator, { now: props.snoozeNow }),
   });
+  const toggleNote = useTreeToggleNote(attention, holdsOpenThread);
   const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
     disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
@@ -304,9 +334,20 @@ export function SidebarThreadGroup(props: {
       else row.style.setProperty(SIDEBAR_GROUP_DRAG_OFFSET, `${offset}px`);
     }
   }, [members, node, offset]);
+  // Built from stable parts, so React keeps one ref and reveals once per card and open thread.
+  const { revealRef, revealThreadKey } = props;
+  const rowRef = (row: HTMLLIElement | null) => {
+    setNodeRef(row);
+    const stopReveal =
+      row === null || revealThreadKey == null ? undefined : revealRef?.(row, revealThreadKey);
+    return () => {
+      stopReveal?.();
+      setNodeRef(null);
+    };
+  };
   return (
     <li
-      ref={setNodeRef}
+      ref={rowRef}
       // The gap above is padding: the drag preview sums row heights and ignores margins.
       className={cn(
         "shrink-0 list-none py-[0.75px]",
@@ -340,7 +381,14 @@ export function SidebarThreadGroup(props: {
           "group/sidebar-row relative w-full rounded-[0.625rem] text-left select-none",
           props.outline.orchestratorActive
             ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
-            : "text-sidebar-foreground hover:bg-sidebar-row-hover",
+            : read.isSelected
+              ? "bg-sidebar-row-selected text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
+              : read.shouldRecede
+                ? "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                : "text-sidebar-foreground hover:bg-sidebar-row-hover",
+          read.shouldRecede &&
+            (read.status === "preparing" || read.status === "working") &&
+            "opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
         )}
       >
         {/* The card opens the orchestrator; the menu and the tree toggle sit above it. */}
@@ -357,27 +405,24 @@ export function SidebarThreadGroup(props: {
         />
         <div className="pointer-events-none relative flex flex-col ps-(--sidebar-row-content-inset) pe-3 py-1.5">
           <div className="flex h-5 min-w-0 items-center gap-1.5">
-            {props.card.project?.icon ? (
-              <ProjectFavicon
-                project={props.card.project.icon}
-                {...(props.card.project.iconFallbacks
-                  ? { fallbackProjects: props.card.project.iconFallbacks }
-                  : {})}
-                className="me-[0.5px] size-[0.90625rem] shrink-0"
-              />
-            ) : null}
-            {props.card.project ? (
-              <span className="min-w-0 truncate text-xs font-normal text-secondary-label">
-                {props.card.project.name}
-              </span>
-            ) : null}
+            <GroupCardProjects
+              own={props.card.projects.own}
+              childProjects={props.card.projects.children}
+              onOpen={props.onOpen}
+            />
             <span
               className={cn(
                 "ms-auto flex h-5 shrink-0 items-center text-2xs",
                 menuOpen ? "hidden" : "group-any-hover/sidebar-row:hidden",
               )}
             >
-              <GroupCardStatus thread={props.card.orchestrator} />
+              <GroupCardStatus
+                thread={props.card.orchestrator}
+                lastVisitedAt={read.lastVisitedAt}
+                status={read.status}
+                isUnread={read.isUnread}
+                isWoke={read.isWoke}
+              />
             </span>
             <Menu
               open={menuOpen}
@@ -521,7 +566,17 @@ export function SidebarThreadGroup(props: {
               </MenuPopup>
             </Menu>
           </div>
-          <span className="truncate text-[0.8125rem] font-medium text-sidebar-foreground">
+          <span
+            className={cn(
+              "truncate text-[0.8125rem]",
+              read.shouldRecede ? "font-normal" : "font-medium",
+              read.shouldRecede
+                ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-within/sidebar-row:text-sidebar-foreground"
+                : read.status === "failed" && !read.isUnread && !read.isWoke
+                  ? "text-sidebar-foreground/95"
+                  : "text-sidebar-foreground",
+            )}
+          >
             {group.name}
           </span>
           <div className="mt-[3px] flex h-4 min-w-0 items-center gap-[5.5px] text-[0.65625rem] text-secondary-label">
@@ -553,29 +608,36 @@ export function SidebarThreadGroup(props: {
               </span>
             ) : null}
             {props.outline.children.length > 0 ? (
-              <button
-                type="button"
-                aria-expanded={!collapsed}
-                aria-label={
-                  collapsed
-                    ? gt`Show threads under ${{ name: group.name }}`
-                    : gt`Hide threads under ${{ name: group.name }}`
-                }
-                onPointerDown={(event) => event.stopPropagation()}
-                onDoubleClick={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  props.onToggle();
-                }}
-                className="pointer-events-auto -my-0.5 ms-auto -me-px inline-flex shrink-0 cursor-pointer items-center gap-[3px] rounded-sm py-0.5 ps-0.5 text-secondary-label outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              >
-                {working ? (
-                  <CircleDashedIcon
-                    aria-hidden
-                    className="-me-[0.75px] size-3.5 shrink-0 text-info-foreground"
+              <SharedTooltipTrigger
+                side="top"
+                disabled={toggleNote === null}
+                label={toggleNote}
+                render={
+                  <button
+                    type="button"
+                    aria-expanded={!collapsed}
+                    aria-label={
+                      collapsed
+                        ? gt`Show threads under ${{ name: group.name }}`
+                        : gt`Hide threads under ${{ name: group.name }}`
+                    }
+                    aria-description={toggleNote ?? undefined}
+                    data-holds-open-thread={holdsOpenThread ? "" : undefined}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      props.onToggle();
+                    }}
+                    className={cn(
+                      "pointer-events-auto -my-0.5 ms-auto -me-px inline-flex shrink-0 cursor-pointer items-center gap-[3px] rounded-sm py-0.5 ps-0.5 text-secondary-label outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                      holdsOpenThread && TREE_TOGGLE_HOLDS_OPEN_CLASS_NAME,
+                    )}
                   />
-                ) : null}
+                }
+              >
+                <TreeToggleSignal attention={attention} working={working} />
                 <GitForkIcon aria-hidden className="size-[0.8125rem] shrink-0 text-icon-muted" />
                 <span className="tabular-nums">
                   {props.outline.children.length}
@@ -592,7 +654,7 @@ export function SidebarThreadGroup(props: {
                     className="ms-[0.5px] size-3 shrink-0 text-icon-muted"
                   />
                 )}
-              </button>
+              </SharedTooltipTrigger>
             ) : null}
           </div>
         </div>
@@ -601,12 +663,78 @@ export function SidebarThreadGroup(props: {
   );
 }
 
-/** The orchestrator's status as a card shows it: a dot for Approval and Input, else an icon. */
-function GroupCardStatus(props: { thread: Thread }) {
-  const look = useChildStatusLook(props.thread);
-  const status = resolveThreadListRowStatus(props.thread);
-  // An idle orchestrator shows nothing here: its age is on the line below.
-  if (look.label === "" || (status === "ready" && props.thread.latestRun == null)) return null;
+/**
+ * The top line's project slot: the orchestrator's project as before when every member shares it,
+ * else every project the group spans, stacked, so the slot is never blank.
+ */
+function GroupCardProjects(props: {
+  own: ScopedProjectRef;
+  childProjects: ReadonlyArray<ScopedProjectRef>;
+  onOpen: (event: ReactMouseEvent) => void;
+}) {
+  const projects = useTreeProjects(props.own, props.childProjects);
+  const iconClassName = "me-[0.5px] size-[0.90625rem] shrink-0";
+  const nameClassName = "min-w-0 truncate text-xs font-normal text-secondary-label";
+  if (projects.length === 1) {
+    return (
+      <>
+        <TreeProjectIcon project={projects[0]!} className={iconClassName} />
+        <span className={nameClassName}>{projects[0]!.name}</span>
+      </>
+    );
+  }
+  return (
+    // The card's content lets clicks through to its button; this takes them for its tooltip, so
+    // it passes them on.
+    <TreeProjectsTooltip
+      projects={projects}
+      onClick={props.onOpen}
+      className="pointer-events-auto flex min-w-0 cursor-pointer items-center gap-1.5"
+    >
+      <TreeProjectIcons projects={projects} iconClassName={iconClassName} />
+      <TreeProjectNames projects={projects} className="text-xs font-normal text-secondary-label" />
+    </TreeProjectsTooltip>
+  );
+}
+
+/**
+ * The orchestrator's status as a card shows it: a dot for Approval and Input, else an icon. As on
+ * a thread row, a finished run shows Done only until the user opens it, and Woke until then too.
+ */
+function GroupCardStatus(props: {
+  thread: Thread;
+  lastVisitedAt: string | undefined;
+  status: ThreadListStatus;
+  isUnread: boolean;
+  isWoke: boolean;
+}) {
+  const gt = useGT();
+  const childLook = useChildStatusLook({
+    ...props.thread,
+    lastVisitedAt: props.lastVisitedAt ?? null,
+  });
+  const { status } = props;
+  // A ready orchestrator shows only what is new since the last visit, as a thread row does; with
+  // nothing new it shows nothing here, since its age is on the line below.
+  const look =
+    status !== "ready"
+      ? childLook
+      : props.isWoke
+        ? {
+            icon: AlarmClockIcon,
+            className: "text-warning-foreground",
+            text: gt({ context: "thread status: woke from snooze" })`Woke`,
+            label: "",
+          }
+        : props.isUnread
+          ? {
+              icon: CircleCheckIcon,
+              className: "text-success-foreground",
+              text: gt({ context: "thread status" })`Done`,
+              label: "",
+            }
+          : null;
+  if (look === null || (look.text ?? look.label) === "") return null;
   const Icon = look.icon;
   return (
     <span className={cn("inline-flex items-center gap-[4.5px] font-medium", look.className)}>

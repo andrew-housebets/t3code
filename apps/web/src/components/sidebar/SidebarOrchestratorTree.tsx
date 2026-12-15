@@ -31,7 +31,12 @@ import { cn } from "~/lib/utils";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import { useOrchestratorChildren, useThreadShell, type OrchestratorChild } from "~/state/entities";
+import {
+  useOrchestratorChildren,
+  useOrchestratorTreeSummary,
+  useThreadShell,
+  type OrchestratorChild,
+} from "~/state/entities";
 import { environmentPresentations } from "~/state/presentation";
 import { deriveProviderEntriesByEnvironment } from "~/providerInstances";
 import type { SidebarThreadSummary } from "~/types";
@@ -387,7 +392,6 @@ function OrchestratorChildRowBody(props: {
 /** The threads an orchestrator started, drawn as a tree under its sidebar card. */
 export const SidebarOrchestratorTree = memo(function SidebarOrchestratorTree(props: {
   thread: SidebarThreadSummary;
-  isActive: boolean;
   onOpen: (threadRef: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
@@ -395,10 +399,7 @@ export const SidebarOrchestratorTree = memo(function SidebarOrchestratorTree(pro
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const parentKey = scopedThreadKey(threadRef);
   const children = useOrchestratorChildren(threadRef);
-  const expanded = useOrchestratorTreeExpanded(
-    parentKey,
-    orchestratorTreeOpensByDefault(thread, props.isActive),
-  );
+  const expanded = useOrchestratorTreeExpanded(parentKey);
   if (!expanded || children.length === 0) return null;
   return (
     <OrchestratorTreeRows
@@ -485,31 +486,85 @@ function OrchestratorTreeRows(props: {
   );
 }
 
-function orchestratorTreeOpensByDefault(
-  thread: Pick<SidebarThreadSummary, "pendingSubagentRequest">,
-  isActive: boolean,
-): boolean {
-  return isActive || thread.pendingSubagentRequest != null;
+// The colors the threads' own Approval and Input statuses use.
+const ATTENTION_CLASS_NAME = {
+  approval: "text-warning-foreground",
+  input: "text-indigo-600 dark:text-indigo-300",
+} as const;
+
+/**
+ * Marks for a tree toggle: a dot while a thread in the tree waits on the user, else a spinner
+ * while one works. A tree opens only when the user opens it, so these speak for its rows.
+ */
+export function TreeToggleSignal(props: {
+  attention: "approval" | "input" | null;
+  working: boolean;
+}) {
+  if (props.attention !== null) {
+    return (
+      <span
+        aria-hidden
+        data-tree-attention={props.attention}
+        className={cn(
+          "me-[1.5px] size-[7px] shrink-0 rounded-full bg-current",
+          ATTENTION_CLASS_NAME[props.attention],
+        )}
+      />
+    );
+  }
+  return props.working ? (
+    <CircleDashedIcon aria-hidden className="-me-[0.75px] size-3.5 shrink-0 text-info-foreground" />
+  ) : null;
 }
 
+/** What a toggle adds to its count: a thread in the tree waits on the user, or is the open one. */
+export function useTreeToggleNote(
+  attention: "approval" | "input" | null,
+  holdsOpenThread: boolean,
+): string | null {
+  const gt = useGT();
+  if (attention === "approval") return gt`A thread in it needs approval`;
+  if (attention === "input") return gt`A thread in it needs input`;
+  return holdsOpenThread ? gt`The open thread is in it` : null;
+}
+
+function TreeToggleTooltip(props: { label: string; note: string }) {
+  return (
+    <span className="flex flex-col">
+      <span>{props.label}</span>
+      <span className="opacity-70">{props.note}</span>
+    </span>
+  );
+}
+
+/** A closed toggle whose tree holds the open thread reads as selected, so the user can find it. */
+export const TREE_TOGGLE_HOLDS_OPEN_CLASS_NAME =
+  "bg-sidebar-row-active pe-1 text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70";
+
 /** The count of threads an orchestrator started; opens and closes its tree. */
-export function SidebarOrchestratorTreeToggle(props: {
-  thread: SidebarThreadSummary;
-  isActive: boolean;
-}) {
+export function SidebarOrchestratorTreeToggle(props: { thread: SidebarThreadSummary }) {
   const gt = useGT();
   const { thread } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const parentKey = scopedThreadKey(threadRef);
   const children = useOrchestratorChildren(threadRef);
-  const expanded = useOrchestratorTreeExpanded(
-    parentKey,
-    orchestratorTreeOpensByDefault(thread, props.isActive),
-  );
+  const summary = useOrchestratorTreeSummary(threadRef);
+  const expanded = useOrchestratorTreeExpanded(parentKey);
+  const routeRef = useThreadRouteRef();
+  // Opening a thread in a closed tree leaves it closed; the toggle shows where that thread is.
+  const holdsOpenThread =
+    !expanded &&
+    routeRef !== null &&
+    children.some(
+      (child) =>
+        child.environmentId === routeRef.environmentId && child.threadId === routeRef.threadId,
+    );
+  const note = useTreeToggleNote(summary.attention, holdsOpenThread);
   if (children.length === 0) return null;
   const active = children.filter((child) => !child.settled).length;
   const settled = children.length - active;
-  const running = (thread.runningSubagentCount ?? 0) > 0;
+  // Local subagents count in the thread itself; a delegated child works on its own machine.
+  const running = (thread.runningSubagentCount ?? 0) > 0 || summary.working;
   const label =
     active > 0 && settled > 0
       ? gt`${{ active }} active and ${{ settled }} settled threads under this one`
@@ -518,12 +573,13 @@ export function SidebarOrchestratorTreeToggle(props: {
   return (
     <SharedTooltipTrigger
       side="top"
-      label={label}
+      label={note ? <TreeToggleTooltip label={label} note={note} /> : label}
       render={
         <button
           type="button"
           aria-expanded={expanded}
           aria-label={label}
+          aria-description={note ?? undefined}
           data-orchestrator-toggle=""
           onPointerDown={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
@@ -532,16 +588,15 @@ export function SidebarOrchestratorTreeToggle(props: {
             event.stopPropagation();
             useOrchestratorTreeStore.getState().setExpanded(parentKey, !expanded);
           }}
-          className="-my-0.5 me-px inline-flex shrink-0 cursor-pointer items-center gap-[3px] rounded-sm py-0.5 ps-0.5 text-secondary-label text-[0.65625rem] outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          data-holds-open-thread={holdsOpenThread ? "" : undefined}
+          className={cn(
+            "-my-0.5 me-px inline-flex shrink-0 cursor-pointer items-center gap-[3px] rounded-sm py-0.5 ps-0.5 text-secondary-label text-[0.65625rem] outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            holdsOpenThread && TREE_TOGGLE_HOLDS_OPEN_CLASS_NAME,
+          )}
         />
       }
     >
-      {running ? (
-        <CircleDashedIcon
-          aria-hidden
-          className="-me-[0.75px] size-3.5 shrink-0 text-info-foreground"
-        />
-      ) : null}
+      <TreeToggleSignal attention={summary.attention} working={running} />
       <GitForkIcon aria-hidden className="size-[0.8125rem] shrink-0 text-icon-muted" />
       <span className="tabular-nums">{active > 0 ? active : children.length}</span>
       <Chevron aria-hidden className="ms-[0.5px] size-3 shrink-0 text-icon-muted" />

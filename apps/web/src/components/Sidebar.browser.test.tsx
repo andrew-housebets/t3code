@@ -39,11 +39,13 @@ import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
-import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import { useThreadRouteRef, useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
+  useOrchestratorChildren,
+  useOrchestratorTreeSummary,
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
@@ -60,6 +62,8 @@ import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { useOrchestratorTreeStore } from "./sidebar/orchestratorTreeStore";
+import { CardProjectItem, ProjectLabelLookupsContext } from "./sidebar/SidebarTreeProjects";
+import { noRemoteProject, type ProjectLabelLookups } from "./sidebar/treeProjects";
 import { SidebarProvider } from "./ui/sidebar";
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
@@ -1317,29 +1321,38 @@ describe("sidebar thread group collapse", () => {
     expect(heading("active").getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("opens a group card's rows like an orchestrator tree: only while it holds the open thread", async () => {
-    useOrchestratorTreeStore.setState({ expandedByThreadKey: {} });
-    using stack = new DisposableStack();
-    stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
-
+  // The open thread, a member waiting on approval, or anything else never opens a card's rows.
+  function orchestratedGroup(options: {
+    readonly childProject?: (id: string) => Project;
+    readonly childEnvironment?: (id: string) => EnvironmentId;
+    readonly waiting?: string;
+    /** Overrides for the orchestrator's own thread. */
+    readonly orchestrator?: Partial<Parameters<typeof makeThreadFixture>[0]>;
+  }) {
     const proj = project("t3code");
     const group = { id: "orch-group", name: "Orchestrated" };
-    // The children name the orchestrator, so it is the card and they are its rows.
+    // child-1 names the orchestrator, so it is the card and the others are its rows. child-2 was
+    // grouped by hand, so it has a row of its own to open.
     const member = (id: string) =>
       makeThreadFixture({
-        environmentId: proj.environmentId,
+        environmentId:
+          id === "orch"
+            ? proj.environmentId
+            : (options.childEnvironment?.(id) ?? proj.environmentId),
         id: ThreadId.make(id),
-        projectId: proj.id,
+        projectId: id === "orch" ? proj.id : (options.childProject?.(id).id ?? proj.id),
         title: id,
         group,
-        ...(id === "orch"
-          ? {}
-          : {
+        ...(options.waiting === id ? { hasPendingApprovals: true } : {}),
+        ...(id === "child-1"
+          ? {
               delegatedFrom: {
                 environmentId: proj.environmentId,
                 threadId: ThreadId.make("orch"),
               },
-            }),
+            }
+          : {}),
+        ...(id === "orch" ? options.orchestrator : {}),
       } as Parameters<typeof makeThreadFixture>[0]);
     const elsewhere = makeThreadFixture({
       environmentId: proj.environmentId,
@@ -1347,25 +1360,24 @@ describe("sidebar thread group collapse", () => {
       projectId: proj.id,
       title: "elsewhere",
     });
+    return {
+      proj,
+      threads: [member("orch"), member("child-1"), member("child-2"), elsewhere],
+    };
+  }
 
-    vi.mocked(useProjects).mockReturnValue([proj]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([
-      member("orch"),
-      member("child-1"),
-      member("child-2"),
-      elsewhere,
-    ]);
+  function mockSidebar(
+    proj: Project,
+    projects: readonly Project[],
+    threads: EnvironmentThreadShell[],
+  ) {
+    vi.mocked(useProjects).mockReturnValue([...projects]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useServerConfigs).mockReturnValue(
       new Map([
         [proj.environmentId, { environment: { environmentId: proj.environmentId } } as never],
       ]),
     );
-    const routeTo = (id: string) =>
-      vi.mocked(useThreadRouteTarget).mockReturnValue({
-        kind: "server",
-        threadRef: scopeThreadRef(proj.environmentId, ThreadId.make(id)),
-      });
-    routeTo("elsewhere");
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
       activeThread: null,
@@ -1375,15 +1387,30 @@ describe("sidebar thread group collapse", () => {
       routeDraftId: null,
       routeThreadRef: null,
     });
+    return (id: string) =>
+      vi.mocked(useThreadRouteTarget).mockReturnValue({
+        kind: "server",
+        threadRef: scopeThreadRef(proj.environmentId, ThreadId.make(id)),
+      });
+  }
 
-    const view = () => (
-      <SidebarProvider>
-        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
-          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-        </div>
-      </SidebarProvider>
-    );
-    await using screen = await render(view());
+  const sidebarView = () => (
+    <SidebarProvider>
+      <div className="flex w-[330px] min-w-0 flex-col overflow-hidden">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </div>
+    </SidebarProvider>
+  );
+
+  it("keeps a group card closed until the user opens it, and remembers that", async () => {
+    useOrchestratorTreeStore.setState({ expandedByThreadKey: {} });
+    using stack = new DisposableStack();
+    stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+    const { proj, threads } = orchestratedGroup({ waiting: "child-2" });
+    const routeTo = mockSidebar(proj, [proj], threads);
+    routeTo("elsewhere");
+
+    await using screen = await render(sidebarView());
     const toggle = () =>
       screen.container.querySelector<HTMLButtonElement>(
         'button[aria-label$="threads under Orchestrated"]',
@@ -1391,19 +1418,485 @@ describe("sidebar thread group collapse", () => {
     const shown = (id: string) =>
       screen.container.querySelector(`[data-thread-item$="${id}"]`) !== null;
 
-    // Another thread is open, so the group stays closed, as an inactive orchestrator's tree does.
+    // A member waits on approval: the closed card says so instead of opening.
+    await expect.element(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(shown("child-1")).toBe(false);
+    expect(toggle().querySelector('[data-tree-attention="approval"]')).not.toBeNull();
+
+    // Opening the orchestrator leaves its rows closed.
+    routeTo("orch");
+    await screen.rerender(sidebarView());
     await expect.element(toggle()).toHaveAttribute("aria-expanded", "false");
     expect(shown("child-1")).toBe(false);
 
-    // Opening the orchestrator opens its rows.
-    routeTo("orch");
-    await screen.rerender(view());
+    // Opening a thread the orchestrator started leaves them closed and lights the card, which
+    // stands for the thread's listed ancestor.
+    const card = () =>
+      screen.container.querySelector('button[data-sidebar-row="group:active:orch-group"]')!;
+    routeTo("child-1");
+    await screen.rerender(sidebarView());
+    await expect.element(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(shown("child-1")).toBe(false);
+    expect(card().getAttribute("aria-current")).toBe("page");
+
+    // Opening a member grouped by hand leaves them closed too: the toggle marks it is inside.
+    routeTo("child-2");
+    await screen.rerender(sidebarView());
+    await expect.element(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(shown("child-2")).toBe(false);
+    expect(card().getAttribute("aria-current")).toBeNull();
+    await expect.poll(() => toggle().hasAttribute("data-holds-open-thread")).toBe(true);
+
+    // Only the user's toggle opens them, and the choice is remembered.
+    await userEvent.click(toggle());
     await expect.element(toggle()).toHaveAttribute("aria-expanded", "true");
     await expect.poll(() => shown("child-1")).toBe(true);
+    expect(toggle().hasAttribute("data-holds-open-thread")).toBe(false);
+    expect(useOrchestratorTreeStore.getState().expandedByThreadKey["group:orch-group"]).toBe(true);
+    routeTo("elsewhere");
+    await screen.rerender(sidebarView());
+    await expect.element(toggle()).toHaveAttribute("aria-expanded", "true");
 
-    // The user's choice wins over the default and is remembered.
     await userEvent.click(toggle());
     await expect.element(toggle()).toHaveAttribute("aria-expanded", "false");
     await expect.poll(() => shown("child-1")).toBe(false);
+  });
+
+  describe("group card read state", () => {
+    const completedRun = {
+      runId: RunId.make("run-orch"),
+      status: "completed" as const,
+      requestedAt: "2026-06-20T00:00:00.000Z",
+      startedAt: "2026-06-20T00:00:00.000Z",
+      completedAt: "2026-06-20T00:10:00.000Z",
+      assistantMessageId: null,
+    };
+    const runningRuntime = {
+      status: "running" as const,
+      activeRunId: RunId.make("run-orch"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: "codex",
+      lastError: null,
+      updatedAt: "2026-06-20T00:05:00.000Z",
+    };
+    // A finished run leaves the runtime at the run's own end status, as the server reports it.
+    const finishedRuntime = {
+      ...runningRuntime,
+      status: "completed" as const,
+      activeRunId: null,
+      updatedAt: completedRun.completedAt,
+    };
+    const RECEDED = "text-sidebar-muted-foreground/75";
+
+    function renderCard(
+      orchestrator: Partial<Parameters<typeof makeThreadFixture>[0]>,
+      route = "elsewhere",
+    ) {
+      useOrchestratorTreeStore.setState({ expandedByThreadKey: {} });
+      const { proj, threads } = orchestratedGroup({ orchestrator });
+      mockSidebar(proj, [proj], threads)(route);
+      return render(sidebarView());
+    }
+    const surface = (container: HTMLElement) =>
+      container.querySelector<HTMLElement>('button[data-sidebar-row="group:active:orch-group"]')
+        ?.parentElement ?? null;
+    const title = (container: HTMLElement) =>
+      [...(surface(container)?.querySelectorAll("span") ?? [])].find(
+        (span) => span.textContent === "Orchestrated",
+      )!;
+
+    it("stays bright and shows Done until the orchestrator is visited, then recedes", async () => {
+      using stack = new DisposableStack();
+      stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+      await using screen = await renderCard({
+        runtime: finishedRuntime,
+        latestRun: completedRun,
+        lastVisitedAt: "2026-06-20T00:05:00.000Z",
+      });
+      await expect.poll(() => surface(screen.container)?.textContent ?? "").toContain("Done");
+      expect(surface(screen.container)!.classList.contains("text-sidebar-foreground")).toBe(true);
+      expect(surface(screen.container)!.classList.contains(RECEDED)).toBe(false);
+      expect(title(screen.container).classList.contains("font-medium")).toBe(true);
+
+      // Opening the card visits the orchestrator: the finished run is no longer news.
+      const { proj, threads } = orchestratedGroup({
+        orchestrator: {
+          runtime: finishedRuntime,
+          latestRun: completedRun,
+          lastVisitedAt: "2026-06-20T00:20:00.000Z",
+        },
+      });
+      mockSidebar(proj, [proj], threads)("elsewhere");
+      await screen.rerender(sidebarView());
+      await expect.poll(() => surface(screen.container)?.classList.contains(RECEDED)).toBe(true);
+      expect(surface(screen.container)!.textContent).not.toContain("Done");
+      expect(title(screen.container).classList.contains("font-normal")).toBe(true);
+      expect(title(screen.container).classList.contains("text-sidebar-foreground/75")).toBe(true);
+    });
+
+    it("recedes a never-visited idle orchestrator like a read thread row", async () => {
+      using stack = new DisposableStack();
+      stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+      await using screen = await renderCard({ runtime: finishedRuntime, latestRun: completedRun });
+      await expect.poll(() => surface(screen.container)?.classList.contains(RECEDED)).toBe(true);
+      expect(surface(screen.container)!.textContent).not.toContain("Done");
+    });
+
+    it("still shows a working or approval-waiting orchestrator's status", async () => {
+      using stack = new DisposableStack();
+      stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+      {
+        await using working = await renderCard({
+          runtime: runningRuntime,
+          lastVisitedAt: "2026-06-20T00:20:00.000Z",
+        });
+        await expect.poll(() => surface(working.container)?.textContent ?? "").toContain("Working");
+        // A busy row steps back, as an ordinary working row does.
+        expect(surface(working.container)!.classList.contains("opacity-70")).toBe(true);
+      }
+
+      await using approval = await renderCard({
+        hasPendingApprovals: true,
+        runtime: finishedRuntime,
+        latestRun: completedRun,
+        lastVisitedAt: "2026-06-20T00:20:00.000Z",
+      });
+      await expect.poll(() => surface(approval.container)?.textContent ?? "").toContain("Approval");
+    });
+
+    it("keeps the open orchestrator's card styled as active, read or not", async () => {
+      using stack = new DisposableStack();
+      stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+      await using screen = await renderCard(
+        {
+          runtime: finishedRuntime,
+          latestRun: completedRun,
+          lastVisitedAt: "2026-06-20T00:20:00.000Z",
+        },
+        "orch",
+      );
+      await expect
+        .poll(() => surface(screen.container)?.classList.contains("bg-sidebar-row-active"))
+        .toBe(true);
+      expect(surface(screen.container)!.classList.contains("text-sidebar-foreground")).toBe(true);
+      expect(surface(screen.container)!.classList.contains(RECEDED)).toBe(false);
+      expect(title(screen.container).classList.contains("font-medium")).toBe(true);
+    });
+  });
+
+  it("names every project a group card's members span, the orchestrator's first", async () => {
+    useOrchestratorTreeStore.setState({ expandedByThreadKey: {} });
+    using stack = new DisposableStack();
+    stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+    const other = project("arbitrium-frontend");
+    const remote = EnvironmentId.make("remote-vps");
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: other.environmentId, label: "This Mac" },
+      { environmentId: remote, label: "VPS" },
+    ]);
+    stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+    // child-1 is in a loaded project; child-2 is on a machine whose projects are not loaded here.
+    const { proj, threads } = orchestratedGroup({
+      childProject: (id) => (id === "child-1" ? other : project("not-loaded")),
+      childEnvironment: (id) => (id === "child-2" ? remote : other.environmentId),
+    });
+    mockSidebar(proj, [proj, other], threads)("elsewhere");
+
+    await using screen = await render(sidebarView());
+    const projects = () =>
+      screen.container.querySelector<HTMLElement>('li [data-tree-projects][role="img"]');
+    await expect
+      .poll(() => projects()?.getAttribute("aria-label"))
+      .toBe("Projects: t3code (This Mac), arbitrium-frontend (This Mac), Unknown project (VPS)");
+    // Three stacked icons: the orchestrator's, the loaded child project's, a generic folder.
+    expect(projects()!.firstElementChild!.children.length).toBe(3);
+    // The full names always hold the line's width; where they do not fit, the compact names
+    // cover them. Which one shows depends on the font, so check both, not the fit.
+    const names = projects()!.lastElementChild!;
+    expect(names.firstElementChild!.textContent).toBe("t3code + arbitrium-frontend +1");
+    const compact = names.children[1];
+    if (compact) {
+      expect(names.firstElementChild!.classList.contains("invisible")).toBe(true);
+      expect(compact.textContent).toBe("t3code +2");
+    }
+    expect(projects()!.textContent).not.toContain("not-loaded");
+  });
+
+  it("shows a single-project group card's project as before", async () => {
+    useOrchestratorTreeStore.setState({ expandedByThreadKey: {} });
+    using stack = new DisposableStack();
+    stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+    const { proj, threads } = orchestratedGroup({});
+    mockSidebar(proj, [proj], threads)("elsewhere");
+
+    await using screen = await render(sidebarView());
+    const card = () =>
+      screen.container.querySelector('button[data-sidebar-row="group:active:orch-group"]')
+        ?.parentElement;
+    await expect.poll(() => card()?.textContent ?? "").toContain("t3code");
+    expect(card()!.querySelector("[data-tree-projects]")).toBeNull();
+  });
+
+  it("keeps an orchestrator card's tree closed and names the projects it spans", async () => {
+    useOrchestratorTreeStore.setState({ expandedByThreadKey: {} });
+    using stack = new DisposableStack();
+    stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+    const proj = project("t3code");
+    const other = project("arbitrium-frontend");
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: proj.environmentId, label: "This Mac" },
+    ]);
+    stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+    // The orchestrator is open and a subagent waits on approval: both used to open the tree.
+    const orchestrator = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("orch"),
+      projectId: proj.id,
+      title: "orch",
+      pendingSubagentRequest: "approval",
+    } as Parameters<typeof makeThreadFixture>[0]);
+    const childRef = { environmentId: proj.environmentId, threadId: ThreadId.make("child") };
+    vi.mocked(useOrchestratorChildren).mockImplementation((ref) =>
+      ref?.threadId === orchestrator.id ? [{ ...childRef, depth: 0, settled: false }] : [],
+    );
+    vi.mocked(useOrchestratorTreeSummary).mockImplementation((ref) =>
+      ref?.threadId === orchestrator.id
+        ? {
+            projects: [
+              { environmentId: other.environmentId, projectId: other.id },
+              { environmentId: other.environmentId, projectId: other.id },
+            ],
+            attention: "approval",
+            working: false,
+          }
+        : { projects: [], attention: null, working: false },
+    );
+    stack.defer(() => {
+      vi.mocked(useOrchestratorChildren).mockRestore();
+      vi.mocked(useOrchestratorTreeSummary).mockRestore();
+    });
+    mockSidebar(proj, [proj, other], [orchestrator])("orch");
+
+    await using screen = await render(sidebarView());
+    const toggle = () =>
+      screen.container.querySelector<HTMLButtonElement>("button[data-orchestrator-toggle]");
+    await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.container.querySelector("[data-orchestrator-tree]")).toBeNull();
+    expect(toggle()!.querySelector('[data-tree-attention="approval"]')).not.toBeNull();
+
+    const projects = () => [
+      ...screen.container.querySelectorAll<HTMLElement>('[data-tree-projects][role="img"]'),
+    ];
+    await expect.poll(() => projects().length).toBe(2);
+    expect(projects().map((element) => element.getAttribute("aria-label"))).toEqual([
+      "Projects: t3code (This Mac), arbitrium-frontend (This Mac)",
+      "Projects: t3code (This Mac), arbitrium-frontend (This Mac)",
+    ]);
+
+    // The user's toggle opens it.
+    await userEvent.click(toggle()!);
+    await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("true");
+    expect(useOrchestratorTreeStore.getState().expandedByThreadKey).toEqual({
+      [`${proj.environmentId}:orch`]: true,
+    });
+  });
+
+  it("scrolls a closed group card into view when it holds the open thread", async () => {
+    useOrchestratorTreeStore.setState({ expandedByThreadKey: {} });
+    using stack = new DisposableStack();
+    stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+    using scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const { proj, threads } = orchestratedGroup({});
+    // child-2 is a member with no row of its own while the card is closed.
+    mockSidebar(proj, [proj], threads)("child-2");
+
+    await using screen = await render(sidebarView());
+    const card = () =>
+      screen.container
+        .querySelector('button[data-sidebar-row="group:active:orch-group"]')
+        ?.closest("li");
+    await expect.poll(() => card() ?? null).not.toBeNull();
+    expect(screen.container.querySelector('[data-thread-item$="child-2"]')).toBeNull();
+    await vi.waitFor(() => expect(scrollIntoView.mock.contexts).toContain(card()));
+  });
+
+  it("gives a closed group's hidden open thread no jump number or selection anchor", async () => {
+    useOrchestratorTreeStore.setState({ expandedByThreadKey: {} });
+    using stack = new DisposableStack();
+    stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    const { proj, threads } = orchestratedGroup({});
+    // The hidden open thread is listed first, ahead of the only rows shown.
+    const shown = ["shown-1", "shown-2"].map((id) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make(id),
+        projectId: proj.id,
+        title: id,
+      }),
+    );
+    mockSidebar(proj, [proj], [...threads.slice(0, 3), ...shown])("child-2");
+    const selection = useThreadSelectionStore.getState();
+    stack.defer(() => selection.clearSelection());
+
+    await using screen = await render(sidebarView());
+    await expect.element(screen.getByText("shown-2").first()).toBeInTheDocument();
+    const rowCalls = () => vi.mocked(SortableThreadRow).mock.calls;
+    {
+      using _timers = fakeTimers();
+      const before = rowCalls().length;
+      await userEvent.keyboard("{Control>}");
+      await act(() => vi.advanceTimersByTime(THREAD_JUMP_HINT_SHOW_DELAY_MS));
+      const labels = new Map(
+        rowCalls()
+          .slice(before)
+          .filter(([props]) => props.jumpLabel !== null)
+          .map(([props]) => [props.thread.id, props.jumpLabel]),
+      );
+      await userEvent.keyboard("{/Control}");
+      expect(labels).toEqual(
+        new Map([
+          ["shown-1", "Ctrl+1"],
+          ["shown-2", "Ctrl+2"],
+        ]),
+      );
+    }
+
+    // A shift-click with nothing selected starts the range at the clicked row, not at the
+    // hidden open thread.
+    selection.clearSelection();
+    await userEvent.click(screen.getByText("shown-2").first(), { modifiers: ["Shift"] });
+    expect([...useThreadSelectionStore.getState().selectedThreadKeys]).toEqual([
+      `${proj.environmentId}:shown-2`,
+    ]);
+  });
+
+  function orchestratorRow(summary: { working: boolean }) {
+    const proj = project("t3code");
+    const orchestrator = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("orch"),
+      projectId: proj.id,
+      title: "orch",
+    } as Parameters<typeof makeThreadFixture>[0]);
+    const elsewhere = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("elsewhere"),
+      projectId: proj.id,
+      title: "elsewhere",
+    });
+    // The child runs on another machine: the orchestrator counts no subagent of its own.
+    const childRef = {
+      environmentId: EnvironmentId.make("remote-vps"),
+      threadId: ThreadId.make("child"),
+    };
+    vi.mocked(useOrchestratorChildren).mockImplementation((ref) =>
+      ref?.threadId === orchestrator.id ? [{ ...childRef, depth: 0, settled: false }] : [],
+    );
+    vi.mocked(useOrchestratorTreeSummary).mockImplementation((ref) =>
+      ref?.threadId === orchestrator.id
+        ? {
+            projects: [{ environmentId: proj.environmentId, projectId: proj.id }],
+            attention: null,
+            working: summary.working,
+          }
+        : { projects: [], attention: null, working: false },
+    );
+    return { proj, orchestrator, elsewhere, childRef };
+  }
+
+  it("marks a closed orchestrator toggle that holds the open thread, and spins while a remote child works", async () => {
+    useOrchestratorTreeStore.setState({ expandedByThreadKey: {} });
+    using stack = new DisposableStack();
+    stack.defer(() => useOrchestratorTreeStore.setState({ expandedByThreadKey: {} }));
+    stack.defer(() => {
+      vi.mocked(useOrchestratorChildren).mockRestore();
+      vi.mocked(useOrchestratorTreeSummary).mockRestore();
+    });
+    const { proj, orchestrator, elsewhere, childRef } = orchestratorRow({ working: true });
+    const routeTo = mockSidebar(proj, [proj], [orchestrator, elsewhere]);
+    // The toggle reads the open thread from the route's params.
+    const openChild = () => {
+      vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: childRef });
+      vi.mocked(useThreadRouteRef).mockReturnValue(childRef);
+    };
+    stack.defer(() => vi.mocked(useThreadRouteRef).mockRestore());
+    openChild();
+
+    {
+      await using screen = await render(sidebarView());
+      const toggle = () =>
+        screen.container.querySelector<HTMLButtonElement>("button[data-orchestrator-toggle]");
+      await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("false");
+      expect(orchestrator.runningSubagentCount ?? 0).toBe(0);
+      expect(toggle()!.hasAttribute("data-holds-open-thread")).toBe(true);
+      expect(toggle()!.getAttribute("aria-description")).toBe("The open thread is in it");
+      expect(toggle()!.querySelector("svg.lucide-circle-dashed")).not.toBeNull();
+
+      // An open tree shows the thread's own row, so the toggle no longer marks it.
+      await userEvent.click(toggle()!);
+      await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("true");
+      expect(toggle()!.hasAttribute("data-holds-open-thread")).toBe(false);
+    }
+
+    // Another thread open and the child idle: neither mark.
+    useOrchestratorTreeStore.setState({ expandedByThreadKey: {} });
+    orchestratorRow({ working: false });
+    routeTo("elsewhere");
+    vi.mocked(useThreadRouteRef).mockReturnValue(
+      scopeThreadRef(proj.environmentId, ThreadId.make("elsewhere")),
+    );
+    await using screen = await render(sidebarView());
+    const toggle = () =>
+      screen.container.querySelector<HTMLButtonElement>("button[data-orchestrator-toggle]");
+    await expect.poll(() => toggle()?.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle()!.hasAttribute("data-holds-open-thread")).toBe(false);
+    expect(toggle()!.getAttribute("aria-description")).toBeNull();
+    expect(toggle()!.querySelector("svg.lucide-circle-dashed")).toBeNull();
+  });
+});
+
+describe("card projects remote requests", () => {
+  it("wants a card's unloaded projects once while it shows them and releases them on unmount", async () => {
+    const loaded = project("t3code");
+    const remote = EnvironmentId.make("remote-vps");
+    const unloaded = { environmentId: remote, projectId: ProjectId.make("p-unloaded") };
+    const release = vi.fn();
+    const requestRemoteProjects = vi.fn((_refs: ReadonlyArray<unknown>) => release);
+    const lookups: ProjectLabelLookups = {
+      projectByKey: new Map([[`${loaded.environmentId}:${loaded.id}`, loaded as never]]),
+      projectDisplayNameByKey: new Map(),
+      projectIconFallbacksByKey: new Map(),
+      environmentLabelById: new Map(),
+      remoteProject: noRemoteProject,
+      requestRemoteProjects,
+    };
+    const own = { environmentId: loaded.environmentId, projectId: loaded.id };
+    // Fresh arrays and refs each render, the way a card's props arrive.
+    const view = () => (
+      <ProjectLabelLookupsContext value={lookups}>
+        <CardProjectItem
+          part="name"
+          own={{ ...own }}
+          childProjects={[{ ...unloaded }, { ...unloaded }, { ...own }]}
+          className=""
+        />
+      </ProjectLabelLookupsContext>
+    );
+
+    await using screen = await render(view());
+    await vi.waitFor(() => expect(requestRemoteProjects).toHaveBeenCalledTimes(1));
+    // Only the unloaded project, once, as a structured ref.
+    expect(requestRemoteProjects.mock.calls[0]![0]).toEqual([unloaded]);
+    await screen.rerender(view());
+    await screen.rerender(view());
+    expect(requestRemoteProjects).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+
+    await screen.unmount();
+    expect(release).toHaveBeenCalledTimes(1);
   });
 });
