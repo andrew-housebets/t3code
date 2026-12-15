@@ -1,6 +1,7 @@
-import type * as DateTime from "effect/DateTime";
+import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentProject,
@@ -511,6 +512,227 @@ export function useDescendantSubagentShells(
     ref === null
       ? EMPTY_SUBAGENT_SHELLS_ATOM
       : environmentThreadShells.descendantSubagentsAtom(ref),
+  );
+}
+
+/** A thread shown under its orchestrator in the sidebar tree. */
+export interface OrchestratorChild {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  /** Nesting under the orchestrator: 0 for a thread it started itself. */
+  readonly depth: number;
+  readonly settled: boolean;
+}
+
+const EMPTY_ORCHESTRATOR_CHILDREN: ReadonlyArray<OrchestratorChild> = Object.freeze([]);
+const EMPTY_ORCHESTRATOR_CHILDREN_ATOM = Atom.make(EMPTY_ORCHESTRATOR_CHILDREN);
+
+interface DelegatedOrchestratorChild extends OrchestratorChild {
+  readonly createdAtMs: number;
+}
+
+// Tasks delegated to linked environments name their parent across environments, so one pass
+// over every shell finds them. The map keeps its identity while the set of tasks holds still.
+const delegatedOrchestratorChildrenAtom = (() => {
+  let previous: ReadonlyMap<string, ReadonlyArray<DelegatedOrchestratorChild>> = new Map();
+  let previousSignature = "";
+  return Atom.make((get) => {
+    const next = new Map<string, DelegatedOrchestratorChild[]>();
+    let signature = "";
+    for (const thread of get(environmentThreadShells.threadShellsAtom)) {
+      const parent = thread.delegatedFrom;
+      if (parent == null || thread.archivedAt !== null) continue;
+      const parentKey = threadKey(parent);
+      const settled = thread.settledOverride === "settled";
+      signature += `${parentKey}>${thread.environmentId}:${thread.id}:${settled ? 1 : 0}|`;
+      const child = {
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+        depth: 0,
+        settled,
+        createdAtMs: Date.parse(thread.createdAt),
+      };
+      const siblings = next.get(parentKey);
+      if (siblings) siblings.push(child);
+      else next.set(parentKey, [child]);
+    }
+    if (signature === previousSignature) return previous;
+    previousSignature = signature;
+    previous = next;
+    return next;
+  }).pipe(Atom.withLabel("web-delegated-orchestrator-children"));
+})();
+
+const MAX_ORCHESTRATOR_TREE_DEPTH = 3;
+
+const orchestratorChildrenAtomFamily = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  let previous = EMPTY_ORCHESTRATOR_CHILDREN;
+  return Atom.make((get) => {
+    const local = get(environmentThreadShells.descendantSubagentsAtom(ref));
+    const delegated = get(delegatedOrchestratorChildrenAtom).get(key);
+    if (local.length === 0 && delegated === undefined) {
+      previous = EMPTY_ORCHESTRATOR_CHILDREN;
+      return previous;
+    }
+    const byParent = new Map<ThreadId, OrchestrationV2ThreadShell[]>();
+    for (const thread of local) {
+      const parentId = thread.lineage.parentThreadId;
+      if (parentId === null || thread.archivedAt !== null) continue;
+      const siblings = byParent.get(parentId);
+      if (siblings) siblings.push(thread);
+      else byParent.set(parentId, [thread]);
+    }
+    const createdAtMs = (thread: OrchestrationV2ThreadShell) =>
+      DateTime.toEpochMillis(thread.createdAt);
+    const next: OrchestratorChild[] = [];
+    const visit = (parentId: ThreadId, depth: number) => {
+      const own = (byParent.get(parentId) ?? [])
+        .map((thread) => ({ thread, at: createdAtMs(thread) }))
+        .toSorted((left, right) => left.at - right.at);
+      // Only the orchestrator's own level mixes in tasks it delegated to other environments.
+      const remote =
+        depth === 0
+          ? (delegated ?? []).toSorted((left, right) => left.createdAtMs - right.createdAtMs)
+          : [];
+      let remoteIndex = 0;
+      const pushRemoteBefore = (at: number) => {
+        while (remoteIndex < remote.length && remote[remoteIndex]!.createdAtMs <= at) {
+          const { createdAtMs: _createdAtMs, ...child } = remote[remoteIndex++]!;
+          next.push(child);
+        }
+      };
+      for (const { thread, at } of own) {
+        pushRemoteBefore(at);
+        next.push({
+          environmentId: ref.environmentId,
+          threadId: thread.id,
+          depth: Math.min(depth, MAX_ORCHESTRATOR_TREE_DEPTH),
+          settled: thread.settledOverride === "settled",
+        });
+        visit(thread.id, depth + 1);
+      }
+      pushRemoteBefore(Number.POSITIVE_INFINITY);
+    };
+    visit(ref.threadId, 0);
+    if (
+      previous.length === next.length &&
+      next.every((child, index) => {
+        const held = previous[index]!;
+        return (
+          held.threadId === child.threadId &&
+          held.environmentId === child.environmentId &&
+          held.depth === child.depth &&
+          held.settled === child.settled
+        );
+      })
+    ) {
+      return previous;
+    }
+    previous = next.length === 0 ? EMPTY_ORCHESTRATOR_CHILDREN : next;
+    return previous;
+  }).pipe(Atom.withLabel(`web-orchestrator-children:${key}`));
+});
+
+/**
+ * The threads an orchestrator thread started, in tree order: its subagents and their own
+ * subagents, plus tasks it delegated to linked environments this client is connected to.
+ */
+export function useOrchestratorChildren(
+  ref: ScopedThreadRef | null,
+): ReadonlyArray<OrchestratorChild> {
+  return useAtomValue(
+    ref === null
+      ? EMPTY_ORCHESTRATOR_CHILDREN_ATOM
+      : orchestratorChildrenAtomFamily(threadKey(ref)),
+  );
+}
+
+/** What a collapsed orchestrator tree still has to say about the threads in it. */
+export interface OrchestratorTreeSummary {
+  /** Each listed thread's project, in tree order. */
+  readonly projects: ReadonlyArray<ScopedProjectRef>;
+  /** The most pressing wait on the user among the unsettled threads, if any waits. */
+  readonly attention: "approval" | "input" | null;
+  /** An unsettled thread in it is at work, on this machine or another. */
+  readonly working: boolean;
+}
+
+const EMPTY_ORCHESTRATOR_TREE_SUMMARY: OrchestratorTreeSummary = Object.freeze({
+  projects: Object.freeze([]),
+  attention: null,
+  working: false,
+});
+const EMPTY_ORCHESTRATOR_TREE_SUMMARY_ATOM = Atom.make(EMPTY_ORCHESTRATOR_TREE_SUMMARY);
+
+/**
+ * The summary of a tree from its children and their shells, `previous` kept when nothing in it
+ * changed. Children without a shell are left out; settled ones add only their project.
+ */
+export function summarizeOrchestratorTree(
+  children: ReadonlyArray<OrchestratorChild>,
+  shellOf: (child: OrchestratorChild) => EnvironmentThreadShell | null,
+  previous: OrchestratorTreeSummary = EMPTY_ORCHESTRATOR_TREE_SUMMARY,
+): OrchestratorTreeSummary {
+  if (children.length === 0) return EMPTY_ORCHESTRATOR_TREE_SUMMARY;
+  const projects: ScopedProjectRef[] = [];
+  let attention: OrchestratorTreeSummary["attention"] = null;
+  let working = false;
+  for (const child of children) {
+    const shell = shellOf(child);
+    if (shell === null) continue;
+    projects.push({ environmentId: shell.environmentId, projectId: shell.projectId });
+    if (child.settled) continue;
+    const status = resolveThreadListStatus(shell);
+    if (status === "approval") attention = "approval";
+    else if (status === "input") attention ??= "input";
+    else if (
+      status === "preparing" ||
+      status === "working" ||
+      (shell.connectionPhase === "connected" && delegatedChildIsWorking(shell.source))
+    ) {
+      working = true;
+    }
+  }
+  if (
+    previous.attention === attention &&
+    previous.working === working &&
+    previous.projects.length === projects.length &&
+    projects.every(
+      (project, index) =>
+        project.environmentId === previous.projects[index]!.environmentId &&
+        project.projectId === previous.projects[index]!.projectId,
+    )
+  ) {
+    return previous;
+  }
+  return { projects, attention, working };
+}
+
+const orchestratorTreeSummaryAtomFamily = Atom.family((key: string) => {
+  let previous = EMPTY_ORCHESTRATOR_TREE_SUMMARY;
+  return Atom.make((get) => {
+    previous = summarizeOrchestratorTree(
+      get(orchestratorChildrenAtomFamily(key)),
+      (child) =>
+        get(
+          environmentThreadShells.quietThreadShellAtom({
+            environmentId: child.environmentId,
+            threadId: child.threadId,
+          }),
+        ),
+      previous,
+    );
+    return previous;
+  }).pipe(Atom.withLabel(`web-orchestrator-tree-summary:${key}`));
+});
+
+/** The projects of an orchestrator's tree, whether a thread in it waits on the user or works. */
+export function useOrchestratorTreeSummary(ref: ScopedThreadRef | null): OrchestratorTreeSummary {
+  return useAtomValue(
+    ref === null
+      ? EMPTY_ORCHESTRATOR_TREE_SUMMARY_ATOM
+      : orchestratorTreeSummaryAtomFamily(threadKey(ref)),
   );
 }
 

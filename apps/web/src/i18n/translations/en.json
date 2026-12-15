@@ -23007,5 +23007,10 @@
   "906ff163a619191c": "Use a pairing code instead",
   "fd57ce952a2aa416": "optional",
   "22061727f95c9104": "Gate script",
-  "b751a2090c6d9411": "Runs before each scheduled run. The agent starts only if it exits 0."
+  "b751a2090c6d9411": "Runs before each scheduled run. The agent starts only if it exits 0.",
+  "6b7a23572f4903ef": "A thread in it needs approval",
+  "79f7a1dbf7e15cc6": "A thread in it needs input",
+  "b177f4e359e226ea": "The open thread is in it",
+  "e13121c85b52f04a": "Unknown project",
+  "383086b9cf8574b6": ["Projects: ", ["list"]]
 }

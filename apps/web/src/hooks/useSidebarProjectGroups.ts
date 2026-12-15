@@ -12,11 +12,15 @@ import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore"
 import { useClientSettings } from "./useSettings";
 
 export function useSidebarProjectGroups() {
+  return useSortedSidebarProjectGroups(useSidebarProjectSnapshots());
+}
+
+/**
+ * The sidebar's project groups before activity sorting. They do not depend on threads, so they
+ * keep their identity across thread updates.
+ */
+export function useSidebarProjectSnapshots() {
   const projects = useProjects();
-  // Activity order lags a running thread's streaming ticks until its next
-  // real change; reading every tick re-rendered the whole sidebar with it.
-  const threads = useQuietThreadShells();
-  const delegatedUnderParent = useDelegatedUnderParent();
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const sortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -35,7 +39,7 @@ export function useSidebarProjectGroups() {
   const labels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
-  const unsortedGroups = buildSidebarProjectSnapshots(
+  return buildSidebarProjectSnapshots(
     {
       projects: sortOrder === "manual" ? orderedProjects : projects,
       groupScratchProjects: true,
@@ -45,5 +49,16 @@ export function useSidebarProjectGroups() {
     },
     resolve,
   );
+}
+
+/** Groups from `useSidebarProjectSnapshots`, in the sidebar's order. */
+export function useSortedSidebarProjectGroups(
+  unsortedGroups: ReturnType<typeof useSidebarProjectSnapshots>,
+) {
+  // Activity order lags a running thread's streaming ticks until its next
+  // real change; reading every tick re-rendered the whole sidebar with it.
+  const threads = useQuietThreadShells();
+  const delegatedUnderParent = useDelegatedUnderParent();
+  const sortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   return sortSidebarV2ProjectGroups(unsortedGroups, threads, sortOrder, delegatedUnderParent);
 }

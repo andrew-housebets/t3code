@@ -141,6 +141,42 @@ export function groupDifferences<T extends GroupMember>(
   ]!;
 }
 
+// The same traits for a list that names each row's provider and machine on a line under the title,
+// even when the whole group shares them. A differing model's name joins the provider there.
+const MACHINE_BELOW_DIFFERENCES: readonly GroupDifferences[] = DIFFERENCES.map((differences) => {
+  const top = [
+    ...(differences.project ? ["projectIcon"] : []),
+    "title",
+    ...(differences.pullRequest ? ["pullRequest"] : []),
+  ];
+  return {
+    ...differences,
+    multiline: true,
+    layout: resolveSidebarRowLayout({
+      top,
+      bottom: ["agents", "environment:wide"],
+      keep: ["bottom"],
+      hidden: [
+        "projectIcon",
+        "projectName",
+        "environment",
+        "branch",
+        "terminals",
+        "subagents",
+        "pullRequest",
+        "issues",
+        "agents",
+        "time",
+      ],
+    }),
+  };
+});
+
+/** The same traits with each row's provider and machine on a line under its title. */
+export function withMachineBelow(differences: GroupDifferences): GroupDifferences {
+  return MACHINE_BELOW_DIFFERENCES[DIFFERENCES.indexOf(differences)] ?? differences;
+}
+
 export interface ThreadGroupRow {
   /** The group name and member count, on the first row of the group only. */
   readonly heading: string | null;

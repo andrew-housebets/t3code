@@ -79,14 +79,16 @@ type DefaultStoredLayout = Readonly<Record<SidebarRowLine, ReadonlyArray<string>
 const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
   top: ["projectIcon", "projectName", "spacer", "time"],
   middle: ["title"],
+  // This fork puts the provider logo in front of the machine and ends the line with the
+  // orchestrator tree's count. Settings > Appearance still places either anywhere.
   bottom: [
+    "agents",
     "environment:wide",
     "spacer",
     "terminals",
-    "subagents",
     "pullRequest",
     "issues",
-    "agents",
+    "subagents",
   ],
   hidden: ["branch:wide"],
 };
