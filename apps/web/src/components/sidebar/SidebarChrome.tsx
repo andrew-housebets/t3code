@@ -314,8 +314,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           ) : null}
         </>
       )}
-      <SidebarThreadUndoNotice />
       <SidebarUpdatePill />
+      <SidebarThreadUndoNotice />
       <SidebarMachineStatus />
     </SidebarMenu>
   );
