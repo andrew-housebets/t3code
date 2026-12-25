@@ -296,10 +296,14 @@ const CODE = /\.(?:[cm]?[jt]sx?|astro)$/;
 const TEST = /\.test\.[cm]?[jt]sx?$/;
 // CI runs the .github/scripts tests with `node --test`; vitest passes a failing node:test file.
 const NODE_TEST = /^\.github[/\\]scripts[/\\]/;
-export const splitTests = (tests: Iterable<string>) => {
+const SERVER_TEST = /^apps\/server\//;
+export const splitTests = (tests: Iterable<string>, platform: NodeJS.Platform) => {
   const all = [...new Set([...tests].map((file) => file.replaceAll("\\", "/")))];
+  // test:cached spawns the vp shim directly, which Windows cannot do.
+  const cached = (file: string) => platform !== "win32" && SERVER_TEST.test(file);
   return {
-    vitestTests: all.filter((file) => !NODE_TEST.test(file)),
+    serverTests: all.filter(cached),
+    vitestTests: all.filter((file) => !NODE_TEST.test(file) && !cached(file)),
     nodeTests: all.filter((file) => NODE_TEST.test(file)),
   };
 };
@@ -515,7 +519,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   for (const test of docReaderTests(files)) tests.add(test);
   // It reads files other than the ones beside it, so no changed file selects it.
   if (affected.includes("t3")) tests.add("apps/server/src/provider/AgentContextBudget.test.ts");
-  const { vitestTests, nodeTests } = splitTests(tests);
+  const { serverTests, vitestTests, nodeTests } = splitTests(tests, platform);
 
   // React Compiler coverage compiles every client source file, so run only the
   // changed files' cases, in one extra step: a -t filter in the main test step
@@ -663,6 +667,20 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
               "run",
               "--passWithNoTests",
               ...vitestTests,
+            ]),
+            serial: true,
+          },
+        ]
+      : []),
+    ...(serverTests.length > 0
+      ? [
+          {
+            ...command(`server test (${serverTests.length} files)`, [
+              "run",
+              "test:cached",
+              "--",
+              "--keep-going",
+              ...serverTests,
             ]),
             serial: true,
           },
