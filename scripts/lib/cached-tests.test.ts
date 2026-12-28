@@ -6,7 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-import { readRunSummary } from "./cached-tests.ts";
+import { readRunSummary, unstartedTestFiles } from "./cached-tests.ts";
 
 describe("cachedTestTasks", () => {
   it("reuses individual results across unrelated directories, invalidates filesystem inputs, and never caches failures", async () => {
@@ -18,7 +18,13 @@ describe("cachedTestTasks", () => {
         runId += 1;
         const child = NodeChildProcess.spawn(
           process.execPath,
-          [NodePath.join(root, "node_modules/vite-plus/dist/bin.js"), "run", "test-cache"],
+          [
+            NodePath.join(root, "node_modules/vite-plus/dist/bin.js"),
+            "run",
+            "--concurrency-limit",
+            "1",
+            "test-cache",
+          ],
           {
             cwd: directory,
             env: {
@@ -83,6 +89,18 @@ describe("cachedTestTasks", () => {
       expect(await run()).toBe(1);
       expect(await run()).toBe(1);
       expect(await summary()).toBe(1);
+      await NodeFSP.writeFile(
+        NodePath.join(directory, "b.test.ts"),
+        'import {test,expect} from "vite-plus/test"; test("independent",()=>expect(1).toBe(2));',
+      );
+      expect(await run()).toBe(1);
+      expect(
+        unstartedTestFiles(
+          readRunSummary(NodePath.join(directory, "cache"), String(runId))!,
+          ["a.test.ts", "b.test.ts"],
+          directory,
+        ),
+      ).toHaveLength(1);
       await NodeFSP.writeFile(NodePath.join(directory, "fixture.txt"), "hello again");
       await NodeFSP.writeFile(
         NodePath.join(directory, "b.test.ts"),

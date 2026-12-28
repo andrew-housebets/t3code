@@ -20,6 +20,7 @@ interface TaskRunSummary {
   tasks: Array<{
     task_name: string;
     command: string;
+    cwd: string;
     result: { CacheHit?: { source: string; saved_duration_ms: number } };
   }>;
 }
@@ -66,6 +67,25 @@ export function readRunSummary(cacheRoot: string, run: string): TaskRunSummary |
   } catch {
     return undefined;
   }
+}
+
+const quotedTestPath = (cwd: string, file: string) =>
+  `'${NodePath.relative(cwd, file).replaceAll("'", "'\"'\"'")}'`;
+
+/** The files whose task never started, because vp stops at the first failing task. */
+export function unstartedTestFiles(
+  summary: TaskRunSummary,
+  files: Array<string>,
+  root = NodePath.resolve(import.meta.dirname, "../.."),
+) {
+  return files.filter(
+    (file) =>
+      !summary.tasks.some((task) =>
+        task.command.includes(
+          ` ${quotedTestPath(NodePath.join(root, task.cwd), NodePath.join(root, file))}`,
+        ),
+      ),
+  );
 }
 
 export function matchesTestPath(file: string, filters: Array<string>) {
@@ -153,7 +173,7 @@ export function cachedTestTasks(
       const cached = !uncached.includes(group[0]!);
       tasks[`test-cache:${key}`] = {
         dependsOn: [runTask],
-        command: `${cached ? `${includeMarker}=1 ` : ""}${command} ${group.map((file) => `'${NodePath.relative(directory, NodePath.join(root, file)).replaceAll("'", "'\"'\"'")}'`).join(" ")}`,
+        command: `${cached ? `${includeMarker}=1 ` : ""}${command} ${group.map((file) => quotedTestPath(directory, NodePath.join(root, file))).join(" ")}`,
         ...(directory === root ? {} : { cwd: NodePath.relative(root, directory) }),
         cache: cached
           ? {

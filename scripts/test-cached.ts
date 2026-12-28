@@ -5,7 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
-import { matchesTestPath, readRunSummary } from "./lib/cached-tests.ts";
+import { matchesTestPath, readRunSummary, unstartedTestFiles } from "./lib/cached-tests.ts";
 import { shardedTestFiles } from "./lib/sharded-tests.ts";
 
 const root = NodePath.resolve(import.meta.dirname, "..");
@@ -17,13 +17,14 @@ const { values, positionals } = NodeUtil.parseArgs({
     concurrency: { type: "string", default: "1" },
     shard: { type: "string" },
     "verify-hits": { type: "string", default: "0" },
+    "keep-going": { type: "boolean", default: false },
     uncached: { type: "string", multiple: true, default: [] },
     help: { type: "boolean", short: "h" },
   },
 });
 if (values.help) {
   console.log(
-    "vp run test:cached [--group-size 1] [--concurrency 1] [--shard index/count] [--uncached file] [test files or directories]",
+    "vp run test:cached [--group-size 1] [--concurrency 1] [--shard index/count] [--keep-going] [--uncached file] [test files or directories]",
   );
   process.exit(0);
 }
@@ -34,6 +35,9 @@ if (!Number.isSafeInteger(verifyHits) || verifyHits < 0)
   throw new Error("Invalid verification count");
 if (![groupSize, concurrency].every((value) => Number.isSafeInteger(value) && value > 0)) {
   throw new Error("Group size and concurrency must be positive integers");
+}
+if (values["keep-going"] && concurrency !== 1) {
+  throw new Error("--keep-going requires --concurrency 1");
 }
 if (values.shard && positionals.length !== 1) {
   throw new Error("Sharding requires exactly one test project directory");
@@ -66,32 +70,51 @@ if (files.length === 0) {
 console.log(
   `Cached tests: ${files.length} files, ${groupSize} per task, concurrency ${concurrency}`,
 );
-const run = NodeCrypto.randomBytes(16).toString("hex");
-const env = {
-  ...process.env,
-  T3_CACHED_TESTS: JSON.stringify({
-    run,
-    files,
-    groupSize,
-    uncached: values.uncached.map((file) => NodePath.relative(root, NodePath.resolve(file))),
-  }),
+const cacheRoot =
+  process.env.VITE_CACHE_PATH || NodePath.join(root, "node_modules/.vite/task-cache");
+const runTests = (selected: Array<string>) => {
+  const run = NodeCrypto.randomBytes(16).toString("hex");
+  const env = {
+    ...process.env,
+    T3_CACHED_TESTS: JSON.stringify({
+      run,
+      files: selected,
+      groupSize,
+      uncached: values.uncached.map((file) => NodePath.relative(root, NodePath.resolve(file))),
+    }),
+  };
+  const result = NodeChildProcess.spawnSync(
+    NodePath.join(root, "node_modules/.bin/vp"),
+    ["run", "--concurrency-limit", String(concurrency), "test-cache"],
+    {
+      cwd: root,
+      env,
+      stdio: "inherit",
+    },
+  );
+  if (result.error) throw result.error;
+  return { run, env, status: result.status ?? 1 };
 };
 const started = performance.now();
-const result = NodeChildProcess.spawnSync(
-  NodePath.join(root, "node_modules/.bin/vp"),
-  ["run", "--concurrency-limit", String(concurrency), "test-cache"],
-  {
-    cwd: root,
-    env,
-    stdio: "inherit",
-  },
-);
-if (result.error) throw result.error;
+const { run, env, status } = runTests(files);
+process.exitCode = status;
+if (values["keep-going"]) {
+  let selected = files;
+  let last = { run, status };
+  while (last.status !== 0) {
+    const summary = readRunSummary(cacheRoot, last.run);
+    const unstarted = summary ? unstartedTestFiles(summary, selected) : selected;
+    if (unstarted.length === 0) break;
+    if (unstarted.length === selected.length) {
+      console.error(`Not run: ${unstarted.join(", ")}`);
+      break;
+    }
+    selected = unstarted;
+    last = runTests(selected);
+  }
+}
 const cacheRunMs = performance.now() - started;
-process.exitCode = result.status ?? 1;
 if (verifyHits > 0) {
-  const cacheRoot =
-    process.env.VITE_CACHE_PATH || NodePath.join(root, "node_modules/.vite/task-cache");
   const summary = readRunSummary(cacheRoot, run);
   if (!summary) {
     console.error(`No task summary from this run in ${cacheRoot}`);
@@ -108,7 +131,7 @@ if (verifyHits > 0) {
     .toSorted((a, b) => rank(a.task_name).localeCompare(rank(b.task_name)))
     .slice(0, verifyHits);
   const verification: Array<{ task: string; exitCode: number; durationMs: number }> = [];
-  if (result.status === 0) {
+  if (status === 0) {
     for (const task of verify) {
       console.log(`Verifying cached result without cache: ${task.task_name}`);
       const start = performance.now();
